@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "triewubi"
+version = "0.1.0"
+description = "A Wubi input method trie browser for learning Wubi 06"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "typer>=0.9",
+    "websockets",
+    "textual>=0.40",
+    "pydantic>=2",
+    "structlog>=25.5.0",
+    "httpx>=0.28.1",
+    "tabulate>=0.10.0",
+    "numpy",
+    "svgwrite",
+]
+
+[project.scripts]
+triewubi = "triewubi.cli:main"
+tw = "triewubi.cli:main"
+twctl = "triewubi.cli:app"
+
+[project.optional-dependencies]
+build = [
+    "pycccedict>=1.2.0",
+    "kaikki-json>=0.1.1",
+]
+dev = [
+    "pytest",
+    "pycccedict>=1.2.0",
+    "kaikki-json>=0.1.1",
+]

@@ -1,0 +1,12 @@
+.direnv/
+__pycache__
+stolon_logs/
+rhizome_logs/
+.serena/
+backups/
+
+# Build-time only data (too large for git, regenerate locally)
+triewubi/data/kaikki.jsonl
+
+# Uncompressed graphics (we commit the .gz version)
+triewubi/data/graphics.jsonl

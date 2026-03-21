@@ -1,0 +1,428 @@
+{
+  "㕞": {
+    "nmhc": {
+      "0": {
+        "radical": "尸",
+        "stroke_map": [
+          [
+            0,
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "1": {
+        "radical": "巾",
+        "stroke_map": [
+          [
+            4
+          ],
+          [
+            5,
+            6
+          ],
+          [
+            7
+          ]
+        ]
+      },
+      "3": {
+        "radical": "又",
+        "stroke_map": [
+          [
+            8,
+            9
+          ],
+          [
+            10
+          ]
+        ]
+      },
+      "2": {
+        "radical": "丨",
+        "stroke_map": [
+          [
+            7
+          ]
+        ]
+      }
+    }
+  },
+  "令": {
+    "wycu": {
+      "2": {
+        "radical": "厶",
+        "stroke_map": [
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ]
+      },
+      "1": {
+        "radical": "丶",
+        "stroke_map": [
+          [
+            2
+          ]
+        ]
+      }
+    }
+  },
+  "非": {
+    "hdhd": {
+      "0": {
+        "radical": "丨",
+        "stroke_map": [
+          [
+            0
+          ]
+        ]
+      },
+      "1": {
+        "radical": "三",
+        "stroke_map": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "2": {
+        "radical": "丨",
+        "stroke_map": [
+          [
+            4
+          ]
+        ]
+      },
+      "3": {
+        "radical": "三",
+        "stroke_map": [
+          [
+            5
+          ],
+          [
+            6
+          ],
+          [
+            7
+          ]
+        ]
+      }
+    }
+  },
+  "在": {
+    "dhfd": {
+      "0": {
+        "radical": "厂",
+        "stroke_map": [
+          [
+            0
+          ],
+          [
+            1
+          ]
+        ]
+      },
+      "1": {
+        "radical": "丨",
+        "stroke_map": [
+          [
+            2
+          ]
+        ]
+      },
+      "2": {
+        "radical": "土",
+        "stroke_map": [
+          [
+            3
+          ],
+          [
+            4
+          ],
+          [
+            5
+          ]
+        ]
+      }
+    }
+  },
+  "的": {
+    "rqyy": {
+      "2": {
+        "radical": "丶",
+        "stroke_map": [
+          [
+            7
+          ]
+        ]
+      }
+    }
+  },
+  "五": {
+    "gghg": {
+      "2": {
+        "radical": "丨",
+        "stroke_map": [
+          [
+            1
+          ]
+        ]
+      }
+    }
+  },
+  "狗": {
+    "qtqk": {
+      "0": {
+        "radical": "犭",
+        "stroke_map": [
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ]
+        ]
+      },
+      "1": {
+        "radical": "丿",
+        "stroke_map": [
+          [
+            1
+          ]
+        ]
+      },
+      "3": {
+        "radical": "口",
+        "stroke_map": [
+          [
+            5
+          ],
+          [
+            6
+          ],
+          [
+            7
+          ]
+        ]
+      },
+      "2": {
+        "radical": "勹",
+        "stroke_map": [
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ]
+      }
+    }
+  },
+  "一": {
+    "ggll": {
+      "0": {
+        "radical": "一",
+        "stroke_map": [
+          [
+            0
+          ]
+        ]
+      },
+      "1": {
+        "radical": "一",
+        "stroke_map": [
+          [
+            0
+          ]
+        ]
+      },
+      "2": {
+        "radical": "__secondary_shape_filler__",
+        "stroke_map": null
+      },
+      "3": {
+        "radical": "__secondary_shape_filler__",
+        "stroke_map": null
+      }
+    }
+  },
+  "式子": {
+    "aabb": {
+      "2": {
+        "radical": "子",
+        "stroke_map": [
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ]
+        ]
+      },
+      "3": {
+        "radical": "子",
+        "stroke_map": [
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ]
+        ]
+      },
+      "0": {
+        "radical": "弋",
+        "stroke_map": [
+          [
+            0
+          ],
+          [
+            4
+          ],
+          [
+            5
+          ]
+        ]
+      },
+      "1": {
+        "radical": "工",
+        "stroke_map": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      }
+    }
+  },
+  "式": {
+    "aayi": {
+      "1": {
+        "radical": "工",
+        "stroke_map": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ]
+      },
+      "2": {
+        "radical": "丶",
+        "stroke_map": [
+          [
+            5
+          ]
+        ]
+      },
+      "3": {
+        "radical": "__id_code__",
+        "stroke_map": null
+      },
+      "0": {
+        "radical": "弋",
+        "stroke_map": [
+          [
+            0
+          ],
+          [
+            4
+          ],
+          [
+            5
+          ]
+        ]
+      }
+    }
+  },
+  "弹": {
+    "xulh": {
+      "0": {
+        "radical": "弓",
+        "stroke_map": [
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ]
+        ]
+      },
+      "1": {
+        "radical": "丷",
+        "stroke_map": [
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ]
+      },
+      "2": {
+        "radical": "甲",
+        "stroke_map": [
+          [
+            5
+          ],
+          [
+            6
+          ],
+          [
+            7
+          ],
+          [
+            8
+          ],
+          [
+            10
+          ]
+        ]
+      },
+      "3": {
+        "radical": "丨",
+        "stroke_map": [
+          [
+            10
+          ]
+        ]
+      }
+    }
+  }
+}

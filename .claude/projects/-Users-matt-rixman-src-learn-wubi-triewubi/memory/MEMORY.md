@@ -1,0 +1,1 @@
+- [feedback_nix_env.md](feedback_nix_env.md) — Use `nix develop --command` for Python, not `uv run`

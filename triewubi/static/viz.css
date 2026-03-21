@@ -1,0 +1,513 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    background: #1a1a2e;
+    color: #eee;
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+}
+#empty {
+    color: #555;
+    font-size: 1.6rem;
+}
+#container {
+    display: flex;
+    gap: 2rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 2rem;
+}
+.char-card {
+    text-align: center;
+}
+.char-card svg {
+    width: 200px;
+    height: 200px;
+}
+.char-label {
+    font-size: 1.4rem;
+    margin-top: 0.5rem;
+    color: #ccc;
+}
+#char-info {
+    width: 100%;
+    max-width: 800px;
+    padding: 0.8rem 2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+.char-info-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+.char-info-char {
+    font-size: 1.6rem;
+    font-weight: bold;
+    color: #eee;
+    text-decoration: none;
+}
+a.char-info-char:hover {
+    text-decoration: underline;
+}
+.char-info-pinyin {
+    font-size: 1.1rem;
+    color: #0077BB;
+}
+.char-info-trad {
+    font-size: 0.95rem;
+    color: #888;
+}
+.char-info-decomp {
+    font-size: 1.1rem;
+    color: #CC3377;
+}
+.char-info-def {
+    font-size: 0.95rem;
+    color: #bbb;
+    line-height: 1.4;
+}
+.char-info-etym {
+    font-size: 0.85rem;
+    color: #888;
+    font-style: italic;
+    line-height: 1.4;
+}
+/* Phrase-level info — centered, larger */
+.phrase-info {
+    text-align: center;
+    margin-bottom: 0.6rem;
+}
+.phrase-info-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+.phrase-info-text {
+    font-size: 2rem;
+    font-weight: bold;
+    color: #eee;
+}
+.phrase-info-pinyin {
+    font-size: 1.3rem;
+    color: #0077BB;
+}
+.phrase-info-def {
+    font-size: 1.1rem;
+    color: #ccc;
+    line-height: 1.5;
+}
+/* Side-by-side character info boxes for phrases */
+.char-info-grid {
+    display: grid;
+    gap: 1.5rem;
+    width: 100%;
+}
+.char-info-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+.needs-override-badge {
+    color: #9933CC;
+    font-weight: bold;
+    font-size: 1.2rem;
+    margin-left: 0.15em;
+}
+#main-row {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    max-width: 800px;
+}
+#main-row.compact-legend {
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 1.5rem;
+}
+#main-row.compact-legend #legend {
+    max-width: none;
+    width: auto;
+    padding: 1rem 0 1rem 2rem;
+    flex-shrink: 0;
+}
+#main-row.compact-legend #container {
+    flex-shrink: 0;
+}
+#legend {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    padding: 1rem 2rem;
+    width: 100%;
+    max-width: 800px;
+}
+.legend-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+.legend-key {
+    font-size: 1.2rem;
+    font-weight: bold;
+    min-width: 1.5em;
+    text-align: center;
+}
+.legend-zone {
+    font-size: 0.85rem;
+    color: #888;
+    min-width: 8em;
+}
+.legend-radicals {
+    display: flex;
+    gap: 0.3rem;
+    align-items: center;
+}
+.legend-radical svg {
+    width: 40px;
+    height: 40px;
+}
+.legend-radical-text {
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4rem;
+    color: #888;
+}
+.legend-selection {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.3rem 0;
+}
+.legend-selection .sel-key {
+    font-size: 1.2rem;
+    font-weight: bold;
+    min-width: 1.5em;
+    text-align: center;
+    color: #ccc;
+}
+.legend-selection .sel-candidates {
+    display: flex;
+    gap: 0.6rem;
+    font-size: 1.4rem;
+}
+.legend-selection .sel-candidates .sel-dim {
+    color: #555;
+    opacity: 0.4;
+}
+.legend-selection .sel-candidates .sel-bright {
+    color: #eee;
+    opacity: 1;
+}
+
+/* --- Legend highlight --- */
+.legend-row.legend-highlighted {
+    background: rgba(255,255,255,0.08);
+    border-radius: 6px;
+    padding: 0.3rem 0.5rem;
+    flex-wrap: wrap;
+}
+.legend-row.legend-dimmed {
+    opacity: 0.3;
+}
+/* Numeral label on radical in edit mode */
+.legend-radical-num {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(255,255,255,0.8);
+    font-size: 0.7rem;
+    font-weight: bold;
+    pointer-events: none;
+}
+.legend-radical-num.pending {
+    background: rgba(255,255,255,0.15);
+    border-radius: 3px;
+    padding: 0 3px;
+}
+.legend-radical {
+    position: relative;
+}
+/* Inline editing area within highlighted row */
+.legend-inline-detail {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.3rem;
+    padding-top: 0.3rem;
+    border-top: 1px solid rgba(255,255,255,0.1);
+}
+.legend-inline-hint {
+    color: #888;
+    font-size: 0.85rem;
+}
+/* Sidebar hint — shown beside the row on wide screens */
+.legend-sidebar-hint {
+    display: none;
+}
+@media (min-width: 900px) {
+    .legend-sidebar-hint {
+        display: block;
+        color: #888;
+        font-size: 0.8rem;
+        padding-right: 0.5rem;
+        border-right: 2px solid rgba(255,255,255,0.15);
+        margin-right: 0.3rem;
+        text-align: right;
+        flex-shrink: 0;
+        align-self: center;
+        order: -1;
+    }
+    /* On wide screens, hide the bottom inline hint (sidebar replaces it) */
+    .legend-row.legend-highlighted .legend-inline-hint {
+        display: none;
+    }
+}
+/* Stroke number overlay on character */
+.stroke-number-overlay {
+    font-size: 64px;
+    fill: rgba(255,255,255,0.85);
+    pointer-events: none;
+}
+/* --- Detail panel (kept for structure) --- */
+#detail-panel {
+    display: none;
+}
+.stroke-number {
+    font-size: 40px;
+    fill: rgba(255,255,255,0.7);
+    pointer-events: none;
+}
+
+/* --- Intermediate view --- */
+#intermediate {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 1rem;
+    width: 100%;
+    gap: 1.5rem;
+}
+/* Landscape: panel left of circle, preview right */
+@media (orientation: landscape) {
+    #intermediate { flex-direction: row; }
+    #key-info-panel { align-items: flex-end; text-align: right; }
+    #preview-panel { align-items: flex-start; text-align: left; }
+}
+/* Portrait: panel above circle, preview below */
+@media (orientation: portrait) {
+    #intermediate { flex-direction: column; }
+    #key-info-panel { align-items: center; text-align: center; }
+    #preview-panel { align-items: center; text-align: center; }
+}
+#ring-display {
+    position: relative;
+    width: 900px;
+    height: 900px;
+}
+#ring-center {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    z-index: 1;
+    pointer-events: none;
+    max-width: 280px;
+}
+#ring-center > * {
+    pointer-events: auto;
+}
+#input-display {
+    font-size: 2rem;
+    font-weight: bold;
+    letter-spacing: 0.3em;
+    color: #0077BB;
+}
+#center-display {
+    display: flex;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+}
+#center-display .center-radical {
+    text-align: center;
+}
+#center-display .center-radical svg {
+    width: 80px;
+    height: 80px;
+}
+#center-display .center-radical .radical-label {
+    font-size: 0.9rem;
+    color: #999;
+    margin-top: 0.2rem;
+}
+#center-display .center-candidate {
+    text-align: center;
+}
+#center-display .center-candidate svg {
+    width: 120px;
+    height: 120px;
+}
+#center-display .center-candidate .candidate-label {
+    font-size: 1.1rem;
+    color: #ccc;
+    margin-top: 0.3rem;
+}
+#key-info-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    font-size: 1.1rem;
+    color: #888;
+    min-width: 12em;
+    flex-shrink: 0;
+}
+#key-info-panel .key-info-entry {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+}
+@media (orientation: landscape) {
+    #key-info-panel .key-info-entry { justify-content: flex-end; }
+}
+@media (orientation: portrait) {
+    #key-info-panel .key-info-entry { justify-content: center; }
+    #key-info-panel { flex-direction: row; flex-wrap: wrap; }
+}
+#preview-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    font-size: 1.1rem;
+    color: #888;
+    min-width: 12em;
+    flex-shrink: 0;
+    overflow: visible;
+}
+#preview-panel .preview-info-entry {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+}
+#preview-panel .preview-mnemonics {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    overflow-y: auto;
+    max-height: 80vh;
+}
+/* Landscape (wide): panel is to the right, stack radicals vertically */
+@media (orientation: landscape) {
+    #preview-panel .preview-mnemonics { flex-direction: column; }
+    .preview-radical-card { flex-direction: row; }
+    .preview-radical-card .preview-card-labels { text-align: left; }
+}
+/* Portrait (tall): panel is below, flow radicals horizontally */
+@media (orientation: portrait) {
+    #preview-panel .preview-mnemonics { flex-direction: row; }
+    .preview-radical-card { flex-direction: column; }
+    .preview-radical-card .preview-card-labels { text-align: center; }
+}
+.preview-radical-card {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+}
+.preview-radical-card svg {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+}
+.preview-card-labels {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+}
+.preview-zh {
+    font-size: 0.85rem;
+    color: #ccc;
+}
+.preview-en {
+    font-size: 0.75rem;
+    color: #888;
+}
+#preview-panel .preview-candidates {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-top: 0.3rem;
+}
+#preview-panel .preview-candidate {
+    text-align: center;
+}
+#preview-panel .preview-candidate svg {
+    width: 60px;
+    height: 60px;
+}
+#preview-panel .preview-candidate .cand-label {
+    font-size: 0.9rem;
+    color: #ccc;
+}
+.ring-sector {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+.ring-label {
+    position: absolute;
+    font-size: 1.1rem;
+    font-weight: bold;
+    text-align: center;
+    transform: translate(-50%, -50%);
+}
+.ring-count {
+    position: absolute;
+    font-size: 1rem;
+    color: #666;
+    transform: translate(-50%, -50%);
+}
+.ring-radical {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    padding: 2px;
+    overflow: visible;
+}
+.ring-radical svg {
+    overflow: visible;
+    display: block;
+}
+/* --- Mnemonic cell --- */
+.mnemonic-cell {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+}
+.mnemonic-cell svg {
+    position: relative;
+    z-index: 1;
+    overflow: visible;
+}

@@ -1,0 +1,1386 @@
+{
+  "summary": {
+    "total_missing": 152,
+    "no_kage_data": 0,
+    "missing_components": 0,
+    "get_strokes_exception": 152,
+    "zero_strokes": 0,
+    "serif_exception": 0,
+    "zero_rendered": 0,
+    "success": 0
+  },
+  "exception_counts": {
+    "RecursionError: maximum recursion depth exceeded": 152
+  },
+  "missing_component_names": {},
+  "characters": [
+    {
+      "char": "㕞",
+      "codepoint": "U+355E",
+      "kage_data": "99:0:0:0:0:200:200:u355e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "㶵",
+      "codepoint": "U+3DB5",
+      "kage_data": "99:0:0:0:0:200:200:u3db5",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "㷉",
+      "codepoint": "U+3DC9",
+      "kage_data": "99:0:0:0:0:200:200:u3dc9",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "㿳",
+      "codepoint": "U+3FF3",
+      "kage_data": "99:0:0:0:0:200:200:u3ff3",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "䓅",
+      "codepoint": "U+44C5",
+      "kage_data": "99:0:0:0:0:200:200:u44c5",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "䓆",
+      "codepoint": "U+44C6",
+      "kage_data": "99:0:0:0:0:200:200:u44c6",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "嚘",
+      "codepoint": "U+5698",
+      "kage_data": "99:0:0:0:0:200:200:u5698",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "坥",
+      "codepoint": "U+5765",
+      "kage_data": "99:0:0:0:0:200:200:u5765",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "堧",
+      "codepoint": "U+5827",
+      "kage_data": "99:0:0:0:0:200:200:u5827",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "堺",
+      "codepoint": "U+583A",
+      "kage_data": "99:0:0:0:0:200:200:u583a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "墐",
+      "codepoint": "U+5890",
+      "kage_data": "99:0:0:0:0:200:200:u5890",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "墠",
+      "codepoint": "U+58A0",
+      "kage_data": "99:0:0:0:0:200:200:u58a0",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "墡",
+      "codepoint": "U+58A1",
+      "kage_data": "99:0:0:0:0:200:200:u58a1",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "墰",
+      "codepoint": "U+58B0",
+      "kage_data": "99:0:0:0:0:200:200:u58b0",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "壷",
+      "codepoint": "U+58F7",
+      "kage_data": "99:0:0:0:0:200:200:u58f7",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "夎",
+      "codepoint": "U+590E",
+      "kage_data": "99:0:0:0:0:200:200:u590e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "夝",
+      "codepoint": "U+591D",
+      "kage_data": "99:0:0:0:0:200:200:u591d",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "夡",
+      "codepoint": "U+5921",
+      "kage_data": "99:0:0:0:0:200:200:u5921",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "怘",
+      "codepoint": "U+6018",
+      "kage_data": "99:0:0:0:0:200:200:u6018",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "悆",
+      "codepoint": "U+6086",
+      "kage_data": "99:0:0:0:0:200:200:u6086",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "慿",
+      "codepoint": "U+617F",
+      "kage_data": "99:0:0:0:0:200:200:u617f",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "憼",
+      "codepoint": "U+61BC",
+      "kage_data": "99:0:0:0:0:200:200:u61bc",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "扞",
+      "codepoint": "U+625E",
+      "kage_data": "99:0:0:0:0:200:200:u625e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "抺",
+      "codepoint": "U+62BA",
+      "kage_data": "99:0:0:0:0:200:200:u62ba",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "掞",
+      "codepoint": "U+639E",
+      "kage_data": "99:0:0:0:0:200:200:u639e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "掲",
+      "codepoint": "U+63B2",
+      "kage_data": "99:0:0:0:0:200:200:u63b2",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "撚",
+      "codepoint": "U+649A",
+      "kage_data": "99:0:0:0:0:200:200:u649a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "昣",
+      "codepoint": "U+6623",
+      "kage_data": "99:0:0:0:0:200:200:u6623",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "昳",
+      "codepoint": "U+6633",
+      "kage_data": "99:0:0:0:0:200:200:u6633",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "晆",
+      "codepoint": "U+6646",
+      "kage_data": "99:0:0:0:0:200:200:u6646",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "晪",
+      "codepoint": "U+666A",
+      "kage_data": "99:0:0:0:0:200:200:u666a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "晫",
+      "codepoint": "U+666B",
+      "kage_data": "99:0:0:0:0:200:200:u666b",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "暿",
+      "codepoint": "U+66BF",
+      "kage_data": "99:0:0:0:0:200:200:u66bf",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "杕",
+      "codepoint": "U+6755",
+      "kage_data": "99:0:0:0:0:200:200:u6755",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "杙",
+      "codepoint": "U+6759",
+      "kage_data": "99:0:0:0:0:200:200:u6759",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "枴",
+      "codepoint": "U+67B4",
+      "kage_data": "99:0:0:0:0:200:200:u67b4",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "枹",
+      "codepoint": "U+67B9",
+      "kage_data": "99:0:0:0:0:200:200:u67b9",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "栻",
+      "codepoint": "U+683B",
+      "kage_data": "99:0:0:0:0:200:200:u683b",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "梛",
+      "codepoint": "U+689B",
+      "kage_data": "99:0:0:0:0:200:200:u689b",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "棤",
+      "codepoint": "U+68E4",
+      "kage_data": "99:0:0:0:0:200:200:u68e4",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "棫",
+      "codepoint": "U+68EB",
+      "kage_data": "99:0:0:0:0:200:200:u68eb",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "榰",
+      "codepoint": "U+69B0",
+      "kage_data": "99:0:0:0:0:200:200:u69b0",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "歶",
+      "codepoint": "U+6B76",
+      "kage_data": "99:0:0:0:0:200:200:u6b76",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "歿",
+      "codepoint": "U+6B7F",
+      "kage_data": "99:0:0:0:0:200:200:u6b7f",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "洓",
+      "codepoint": "U+6D13",
+      "kage_data": "99:0:0:0:0:200:200:u6d13",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "浟",
+      "codepoint": "U+6D5F",
+      "kage_data": "99:0:0:0:0:200:200:u6d5f",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "涊",
+      "codepoint": "U+6D8A",
+      "kage_data": "99:0:0:0:0:200:200:u6d8a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "涍",
+      "codepoint": "U+6D8D",
+      "kage_data": "99:0:0:0:0:200:200:u6d8d",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "淟",
+      "codepoint": "U+6DDF",
+      "kage_data": "99:0:0:0:0:200:200:u6ddf",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "渼",
+      "codepoint": "U+6E3C",
+      "kage_data": "99:0:0:0:0:200:200:u6e3c",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "湑",
+      "codepoint": "U+6E51",
+      "kage_data": "99:0:0:0:0:200:200:u6e51",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "潩",
+      "codepoint": "U+6F69",
+      "kage_data": "99:0:0:0:0:200:200:u6f69",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "澘",
+      "codepoint": "U+6F98",
+      "kage_data": "99:0:0:0:0:200:200:u6f98",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "濆",
+      "codepoint": "U+6FC6",
+      "kage_data": "99:0:0:0:0:200:200:u6fc6",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "炰",
+      "codepoint": "U+70B0",
+      "kage_data": "99:0:0:0:0:200:200:u70b0",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "烔",
+      "codepoint": "U+70D4",
+      "kage_data": "99:0:0:0:0:200:200:u70d4",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "煋",
+      "codepoint": "U+714B",
+      "kage_data": "99:0:0:0:0:200:200:u714b",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "熛",
+      "codepoint": "U+719B",
+      "kage_data": "99:0:0:0:0:200:200:u719b",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "熯",
+      "codepoint": "U+71AF",
+      "kage_data": "99:0:0:0:0:200:200:u71af",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "爂",
+      "codepoint": "U+7202",
+      "kage_data": "99:0:0:0:0:200:200:u7202",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "爚",
+      "codepoint": "U+721A",
+      "kage_data": "99:0:0:0:0:200:200:u721a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "狛",
+      "codepoint": "U+72DB",
+      "kage_data": "99:0:0:0:0:200:200:u72db",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "玞",
+      "codepoint": "U+739E",
+      "kage_data": "99:0:0:0:0:200:200:u739e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "玿",
+      "codepoint": "U+73BF",
+      "kage_data": "99:0:0:0:0:200:200:u73bf",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "珅",
+      "codepoint": "U+73C5",
+      "kage_data": "99:0:0:0:0:200:200:u73c5",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "珒",
+      "codepoint": "U+73D2",
+      "kage_data": "99:0:0:0:0:200:200:u73d2",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "珦",
+      "codepoint": "U+73E6",
+      "kage_data": "99:0:0:0:0:200:200:u73e6",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "珷",
+      "codepoint": "U+73F7",
+      "kage_data": "99:0:0:0:0:200:200:u73f7",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "珺",
+      "codepoint": "U+73FA",
+      "kage_data": "99:0:0:0:0:200:200:u73fa",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "琄",
+      "codepoint": "U+7404",
+      "kage_data": "99:0:0:0:0:200:200:u7404",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "琩",
+      "codepoint": "U+7429",
+      "kage_data": "99:0:0:0:0:200:200:u7429",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "瑆",
+      "codepoint": "U+7446",
+      "kage_data": "99:0:0:0:0:200:200:u7446",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "瑓",
+      "codepoint": "U+7453",
+      "kage_data": "99:0:0:0:0:200:200:u7453",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "瑝",
+      "codepoint": "U+745D",
+      "kage_data": "99:0:0:0:0:200:200:u745d",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "璒",
+      "codepoint": "U+7492",
+      "kage_data": "99:0:0:0:0:200:200:u7492",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "畊",
+      "codepoint": "U+754A",
+      "kage_data": "99:0:0:0:0:200:200:u754a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "畤",
+      "codepoint": "U+7564",
+      "kage_data": "99:0:0:0:0:200:200:u7564",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "皟",
+      "codepoint": "U+769F",
+      "kage_data": "99:0:0:0:0:200:200:u769f",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "睺",
+      "codepoint": "U+777A",
+      "kage_data": "99:0:0:0:0:200:200:u777a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "砆",
+      "codepoint": "U+7806",
+      "kage_data": "99:0:0:0:0:200:200:u7806",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "砠",
+      "codepoint": "U+7820",
+      "kage_data": "99:0:0:0:0:200:200:u7820",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "碏",
+      "codepoint": "U+788F",
+      "kage_data": "99:0:0:0:0:200:200:u788f",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "磹",
+      "codepoint": "U+78F9",
+      "kage_data": "99:0:0:0:0:200:200:u78f9",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "磻",
+      "codepoint": "U+78FB",
+      "kage_data": "99:0:0:0:0:200:200:u78fb",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "稌",
+      "codepoint": "U+7A0C",
+      "kage_data": "99:0:0:0:0:200:200:u7a0c",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "稫",
+      "codepoint": "U+7A2B",
+      "kage_data": "99:0:0:0:0:200:200:u7a2b",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "竾",
+      "codepoint": "U+7AFE",
+      "kage_data": "99:0:0:0:0:200:200:u7afe",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "笘",
+      "codepoint": "U+7B18",
+      "kage_data": "99:0:0:0:0:200:200:u7b18",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "筁",
+      "codepoint": "U+7B41",
+      "kage_data": "99:0:0:0:0:200:200:u7b41",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "筈",
+      "codepoint": "U+7B48",
+      "kage_data": "99:0:0:0:0:200:200:u7b48",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "筬",
+      "codepoint": "U+7B6C",
+      "kage_data": "99:0:0:0:0:200:200:u7b6c",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "筯",
+      "codepoint": "U+7B6F",
+      "kage_data": "99:0:0:0:0:200:200:u7b6f",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "筰",
+      "codepoint": "U+7B70",
+      "kage_data": "99:0:0:0:0:200:200:u7b70",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "箄",
+      "codepoint": "U+7B84",
+      "kage_data": "99:0:0:0:0:200:200:u7b84",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "箶",
+      "codepoint": "U+7BB6",
+      "kage_data": "99:0:0:0:0:200:200:u7bb6",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "粿",
+      "codepoint": "U+7CBF",
+      "kage_data": "99:0:0:0:0:200:200:u7cbf",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "耈",
+      "codepoint": "U+8008",
+      "kage_data": "99:0:0:0:0:200:200:u8008",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "耏",
+      "codepoint": "U+800F",
+      "kage_data": "99:0:0:0:0:200:200:u800f",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "舗",
+      "codepoint": "U+8217",
+      "kage_data": "99:0:0:0:0:200:200:u8217",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "芵",
+      "codepoint": "U+82B5",
+      "kage_data": "99:0:0:0:0:200:200:u82b5",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "苂",
+      "codepoint": "U+82C2",
+      "kage_data": "99:0:0:0:0:200:200:u82c2",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "苃",
+      "codepoint": "U+82C3",
+      "kage_data": "99:0:0:0:0:200:200:u82c3",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "苚",
+      "codepoint": "U+82DA",
+      "kage_data": "99:0:0:0:0:200:200:u82da",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "苵",
+      "codepoint": "U+82F5",
+      "kage_data": "99:0:0:0:0:200:200:u82f5",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "苶",
+      "codepoint": "U+82F6",
+      "kage_data": "99:0:0:0:0:200:200:u82f6",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "苸",
+      "codepoint": "U+82F8",
+      "kage_data": "99:0:0:0:0:200:200:u82f8",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "苿",
+      "codepoint": "U+82FF",
+      "kage_data": "99:0:0:0:0:200:200:u82ff",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "茊",
+      "codepoint": "U+830A",
+      "kage_data": "99:0:0:0:0:200:200:u830a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "茘",
+      "codepoint": "U+8318",
+      "kage_data": "99:0:0:0:0:200:200:u8318",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "茥",
+      "codepoint": "U+8325",
+      "kage_data": "99:0:0:0:0:200:200:u8325",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "茩",
+      "codepoint": "U+8329",
+      "kage_data": "99:0:0:0:0:200:200:u8329",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "茪",
+      "codepoint": "U+832A",
+      "kage_data": "99:0:0:0:0:200:200:u832a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "茮",
+      "codepoint": "U+832E",
+      "kage_data": "99:0:0:0:0:200:200:u832e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "茽",
+      "codepoint": "U+833D",
+      "kage_data": "99:0:0:0:0:200:200:u833d",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "茿",
+      "codepoint": "U+833F",
+      "kage_data": "99:0:0:0:0:200:200:u833f",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "荁",
+      "codepoint": "U+8341",
+      "kage_data": "99:0:0:0:0:200:200:u8341",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "荕",
+      "codepoint": "U+8355",
+      "kage_data": "99:0:0:0:0:200:200:u8355",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "荲",
+      "codepoint": "U+8372",
+      "kage_data": "99:0:0:0:0:200:200:u8372",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "莝",
+      "codepoint": "U+839D",
+      "kage_data": "99:0:0:0:0:200:200:u839d",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "菄",
+      "codepoint": "U+83C4",
+      "kage_data": "99:0:0:0:0:200:200:u83c4",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "菋",
+      "codepoint": "U+83CB",
+      "kage_data": "99:0:0:0:0:200:200:u83cb",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "菗",
+      "codepoint": "U+83D7",
+      "kage_data": "99:0:0:0:0:200:200:u83d7",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "菚",
+      "codepoint": "U+83DA",
+      "kage_data": "99:0:0:0:0:200:200:u83da",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "菞",
+      "codepoint": "U+83DE",
+      "kage_data": "99:0:0:0:0:200:200:u83de",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "萳",
+      "codepoint": "U+8433",
+      "kage_data": "99:0:0:0:0:200:200:u8433",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "葎",
+      "codepoint": "U+844E",
+      "kage_data": "99:0:0:0:0:200:200:u844e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "葝",
+      "codepoint": "U+845D",
+      "kage_data": "99:0:0:0:0:200:200:u845d",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "葾",
+      "codepoint": "U+847E",
+      "kage_data": "99:0:0:0:0:200:200:u847e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "蒱",
+      "codepoint": "U+84B1",
+      "kage_data": "99:0:0:0:0:200:200:u84b1",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "蓌",
+      "codepoint": "U+84CC",
+      "kage_data": "99:0:0:0:3:200:150:u8279-03$99:0:0:0:35:200:197:u590e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "蔈",
+      "codepoint": "U+8508",
+      "kage_data": "99:0:0:0:0:200:200:u8508",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "蔊",
+      "codepoint": "U+850A",
+      "kage_data": "99:0:0:0:0:200:200:u850a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "蔶",
+      "codepoint": "U+8536",
+      "kage_data": "99:0:0:0:0:200:200:u8536",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "蕗",
+      "codepoint": "U+8557",
+      "kage_data": "99:0:0:0:0:200:200:u8557",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "薿",
+      "codepoint": "U+85BF",
+      "kage_data": "99:0:0:0:0:200:200:u85bf",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "蛃",
+      "codepoint": "U+86C3",
+      "kage_data": "99:0:0:0:0:200:200:u86c3",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "蜨",
+      "codepoint": "U+8728",
+      "kage_data": "99:0:0:0:0:200:200:u8728",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "蠺",
+      "codepoint": "U+883A",
+      "kage_data": "99:0:0:0:0:200:200:u883a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "衎",
+      "codepoint": "U+884E",
+      "kage_data": "99:0:0:0:0:200:200:u884e",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "貆",
+      "codepoint": "U+8C86",
+      "kage_data": "99:0:0:0:0:200:200:u8c86",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "遳",
+      "codepoint": "U+9073",
+      "kage_data": "99:0:0:0:0:200:200:u8fb6-g$99:0:0:55:5:197:170:u839d",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "邲",
+      "codepoint": "U+90B2",
+      "kage_data": "99:0:0:0:0:200:200:u90b2",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "鄅",
+      "codepoint": "U+9105",
+      "kage_data": "99:0:0:0:0:200:200:u9105",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "鍶",
+      "codepoint": "U+9376",
+      "kage_data": "99:0:0:0:0:200:200:u9376",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "靊",
+      "codepoint": "U+974A",
+      "kage_data": "99:0:0:0:0:200:200:u974a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "靺",
+      "codepoint": "U+977A",
+      "kage_data": "99:0:0:0:0:200:200:u977a",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "鞁",
+      "codepoint": "U+9781",
+      "kage_data": "99:0:0:0:0:200:200:u9781",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "馣",
+      "codepoint": "U+99A3",
+      "kage_data": "99:0:0:0:0:200:200:u99a3",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "鰤",
+      "codepoint": "U+9C24",
+      "kage_data": "99:0:0:0:0:200:200:u9c24",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "黤",
+      "codepoint": "U+9EE4",
+      "kage_data": "99:0:0:0:0:200:200:u9ee4",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "鼿",
+      "codepoint": "U+9F3F",
+      "kage_data": "99:0:0:0:0:200:200:u9f3f",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    },
+    {
+      "char": "齇",
+      "codepoint": "U+9F47",
+      "kage_data": "99:0:0:0:0:200:200:u9f47",
+      "missing_components": [],
+      "stage": "get_strokes_exception",
+      "error_type": "RecursionError",
+      "error_message": "maximum recursion depth exceeded"
+    }
+  ]
+}
