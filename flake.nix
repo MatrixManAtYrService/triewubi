@@ -24,9 +24,18 @@
         nixpkgs.follows = "nixpkgs";
       };
     };
+
+    # Upstream data sources (flake = false → raw git checkouts, locked by flake.lock)
+    rime-wubi-src = { url = "github:myshiqiqi/rime-wubi"; flake = false; };
+    makemeahanzi-src = { url = "github:skishore/makemeahanzi"; flake = false; };
+    animcjk-src = { url = "github:parsimonhi/animCJK"; flake = false; };
+    kage-engine-src = { url = "github:HowardZorn/kage-engine"; flake = false; };
   };
 
-  outputs = { self, nixpkgs, flake-utils, uv2nix, pyproject-nix, pyproject-build-systems }:
+  outputs = {
+    self, nixpkgs, flake-utils, uv2nix, pyproject-nix, pyproject-build-systems,
+    rime-wubi-src, makemeahanzi-src, animcjk-src, kage-engine-src,
+  }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs {
@@ -103,10 +112,21 @@
         );
 
         pythonEnv = pythonSet.mkVirtualEnv "triewubi" workspace.deps.default;
+
+        # Assemble flake inputs into a directory layout matching what TRIEWUBI_SOURCES expects.
+        # Build commands (merge-graphics, build-glyphwiki, etc.) use this via the env var.
+        triewubi-sources = pkgs.runCommand "triewubi-sources" {} ''
+          mkdir -p $out/rime-wubi $out/makemeahanzi $out/animCJK $out/kage-engine
+          ln -s ${rime-wubi-src}/* $out/rime-wubi/
+          ln -s ${makemeahanzi-src}/* $out/makemeahanzi/
+          ln -s ${animcjk-src}/* $out/animCJK/
+          ln -s ${kage-engine-src}/* $out/kage-engine/
+        '';
       in
       {
         packages = {
           default = pythonEnv;
+          sources = triewubi-sources;
         };
 
         checks = pythonSet.triewubi.passthru.tests;
@@ -123,6 +143,7 @@
             UV_NO_SYNC = "1";
             UV_PYTHON = python.interpreter;
             UV_PYTHON_DOWNLOADS = "never";
+            TRIEWUBI_SOURCES = "${triewubi-sources}";
           };
           shellHook = ''
             export REPO_ROOT=$(pwd)

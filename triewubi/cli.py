@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import typer
@@ -10,7 +11,15 @@ app = typer.Typer(
     no_args_is_help=True, invoke_without_command=False, pretty_exceptions_short=True
 )
 
-SOURCES = Path(__file__).resolve().parent.parent.parent / "sources"
+# SOURCES is used by build commands that transform raw upstream data into DATA/.
+# Respects TRIEWUBI_SOURCES env var (set by nix devShell from flake inputs),
+# falling back to ../sources/ for the legacy local-clone layout.
+_sources_env = os.environ.get("TRIEWUBI_SOURCES")
+SOURCES = (
+    Path(_sources_env)
+    if _sources_env
+    else Path(__file__).resolve().parent.parent.parent / "sources"
+)
 DATA = Path(__file__).resolve().parent / "data"
 
 SOURCE_ORDER = ["cedict", "kaikki", "handedict"]
@@ -90,15 +99,15 @@ def _load_definition_sources(
 @app.command()
 def serve(
     wubi_dict: Path = typer.Option(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wubi.dict.yaml",
+        DATA / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     spelling_dict: Path = typer.Option(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wb_spelling.dict.yaml",
+        DATA / "wb_spelling.dict.yaml",
         help="Path to the wb_spelling pseudo-dictionary",
     ),
     hanzi_dict: Path = typer.Option(
-        SOURCES / "makemeahanzi" / "dictionary.txt",
+        DATA / "dictionary.jsonl",
         help="Path to the Make Me a Hanzi dictionary",
     ),
     graphics_dict: Path = typer.Option(
@@ -450,15 +459,15 @@ def compare_definitions(
 @app.command()
 def stats(
     wubi_dict: Path = typer.Option(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wubi.dict.yaml",
+        DATA / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     spelling_dict: Path = typer.Option(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wb_spelling.dict.yaml",
+        DATA / "wb_spelling.dict.yaml",
         help="Path to the wb_spelling pseudo-dictionary",
     ),
     hanzi_dict: Path = typer.Option(
-        SOURCES / "makemeahanzi" / "dictionary.txt",
+        DATA / "dictionary.jsonl",
         help="Path to the Make Me a Hanzi dictionary",
     ),
     graphics_dict: Path = typer.Option(
@@ -655,7 +664,7 @@ def stats(
 @app.command()
 def missing_graphics(
     wubi_dict: Path = typer.Option(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wubi.dict.yaml",
+        DATA / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     graphics_dict: Path = typer.Option(
@@ -682,9 +691,7 @@ def missing_graphics(
         typer.echo(ch)
 
 
-def _write_graphics(
-    entries: dict[str, object], output: Path
-) -> None:
+def _write_graphics(entries: dict[str, object], output: Path) -> None:
     """Write graphics entries as gzip-compressed NDJSON."""
     import gzip
     import json
@@ -941,10 +948,18 @@ def diagnose_glyphwiki(
     report = {
         "summary": {
             "total_missing": len(missing),
-            **{stage: stage_counts.get(stage, 0) for stage in [
-                "no_kage_data", "missing_components", "get_strokes_exception",
-                "zero_strokes", "serif_exception", "zero_rendered", "success",
-            ]},
+            **{
+                stage: stage_counts.get(stage, 0)
+                for stage in [
+                    "no_kage_data",
+                    "missing_components",
+                    "get_strokes_exception",
+                    "zero_strokes",
+                    "serif_exception",
+                    "zero_rendered",
+                    "success",
+                ]
+            },
         },
         "exception_counts": dict(exception_counts.most_common()),
         "missing_component_names": dict(component_counts.most_common()),
@@ -953,6 +968,51 @@ def diagnose_glyphwiki(
     with open(output, "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     typer.echo(f"\nFull diagnostics written to {output}")
+
+
+@app.command()
+def fetch_glyphwiki(
+    output: Path = typer.Option(
+        SOURCES / "kage-engine" / "dump_newest_only.txt",
+        help="Output path for the GlyphWiki dump file",
+    ),
+) -> None:
+    """Download the GlyphWiki dump (dump_newest_only.txt).
+
+    Downloads dump.tar.gz from glyphwiki.org, extracts dump_newest_only.txt,
+    and writes it to the output path. This is needed by build-glyphwiki and
+    diagnose-glyphwiki commands.
+    """
+    import io
+    import tarfile
+    import urllib.request
+
+    url = "https://glyphwiki.org/dump.tar.gz"
+
+    typer.echo(f"Downloading {url} ...")
+    with urllib.request.urlopen(url) as resp:
+        data = resp.read()
+    typer.echo(f"  Downloaded {len(data) / 1024 / 1024:.1f} MB")
+
+    typer.echo("Extracting dump_newest_only.txt ...")
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+        member = None
+        for m in tar.getmembers():
+            if m.name.endswith("dump_newest_only.txt"):
+                member = m
+                break
+        if member is None:
+            typer.echo("Error: dump_newest_only.txt not found in archive", err=True)
+            raise typer.Exit(1)
+        extracted = tar.extractfile(member)
+        if extracted is None:
+            typer.echo("Error: could not extract dump_newest_only.txt", err=True)
+            raise typer.Exit(1)
+        content = extracted.read()
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(content)
+    typer.echo(f"  Wrote {len(content) / 1024 / 1024:.1f} MB to {output}")
 
 
 @app.command()
@@ -1000,11 +1060,11 @@ def client(
 @app.command()
 def derive_radicals(
     wubi_dict: Path = typer.Option(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wubi.dict.yaml",
+        DATA / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     hanzi_dict: Path = typer.Option(
-        SOURCES / "makemeahanzi" / "dictionary.txt",
+        DATA / "dictionary.jsonl",
         help="Path to the Make Me a Hanzi dictionary",
     ),
     graphics_dict: Path = typer.Option(
@@ -1164,11 +1224,11 @@ def inspect_radicals(
         "", help="Wubi prefix to inspect (e.g. 'ag'). Empty = root."
     ),
     wubi_dict: Path = typer.Option(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wubi.dict.yaml",
+        DATA / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     hanzi_dict: Path = typer.Option(
-        SOURCES / "makemeahanzi" / "dictionary.txt",
+        DATA / "dictionary.jsonl",
         help="Path to the Make Me a Hanzi dictionary",
     ),
     definitions_path: Path = typer.Option(
@@ -1329,11 +1389,11 @@ def inspect_radicals(
 @app.command()
 def radical_coverage(
     wubi_dict: Path = typer.Option(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wubi.dict.yaml",
+        DATA / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     hanzi_dict: Path = typer.Option(
-        SOURCES / "makemeahanzi" / "dictionary.txt",
+        DATA / "dictionary.jsonl",
         help="Path to the Make Me a Hanzi dictionary",
     ),
     definitions_path: Path = typer.Option(
@@ -1437,7 +1497,7 @@ def radical_coverage(
 @app.command()
 def build_related(
     spelling_dict: Path = typer.Option(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wb_spelling.dict.yaml",
+        DATA / "wb_spelling.dict.yaml",
         help="Path to the wb_spelling pseudo-dictionary",
     ),
 ) -> None:
@@ -1463,7 +1523,9 @@ def build_related(
     import os
 
     fsize = os.path.getsize(out_path) / 1024 / 1024
-    typer.echo(f"  {len(related):,} characters, {sum(by_type.values()):,} relationships")
+    typer.echo(
+        f"  {len(related):,} characters, {sum(by_type.values()):,} relationships"
+    )
     for t, count in sorted(by_type.items()):
         typer.echo(f"    {t}: {count:,}")
     typer.echo(f"  Wrote {out_path} ({fsize:.1f} MB)")
@@ -1473,7 +1535,9 @@ def build_related(
 def dump_svg(
     text: str = typer.Argument(help="Character(s) to render"),
     code: str = typer.Argument(help="Wubi code / stem"),
-    output: Path = typer.Option(Path("/tmp/viz.svg"), "-o", "--output", help="Output SVG path"),
+    output: Path = typer.Option(
+        Path("/tmp/viz.svg"), "-o", "--output", help="Output SVG path"
+    ),
 ) -> None:
     """Dump stroke visualization to a static SVG file."""
     from triewubi.dump_svg import build_svg
@@ -1488,9 +1552,7 @@ def _find_next_unmapped() -> str:
 
     overrides = match_overrides.load()
     freq = hanzi_freq.parse()
-    wubi_entries = wubi_dict.parse(
-        SOURCES / "rime-wubi" / "tables" / "06" / "wubi.dict.yaml"
-    )
+    wubi_entries = wubi_dict.parse(DATA / "wubi.dict.yaml")
 
     # Build char→stem mapping (prefer entries with stem, then longest code)
     char_stems: dict[str, str] = {}
@@ -1522,8 +1584,7 @@ def _find_next_unmapped() -> str:
     mapped = sum(1 for c, s in char_stems.items() if overrides.get(c, {}).get(s))
     total_with_freq = sum(1 for c in char_stems if c in freq)
     typer.echo(
-        f"Next: {char} (rank {rank}, stem {stem}) — "
-        f"{mapped}/{total_with_freq} mapped",
+        f"Next: {char} (rank {rank}, stem {stem}) — {mapped}/{total_with_freq} mapped",
         err=True,
     )
     return char

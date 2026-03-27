@@ -23,16 +23,20 @@ Homophones are capped to the top N most common to keep file size sane.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import defaultdict
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent / "data"
-SOURCES = Path(__file__).resolve().parent.parent.parent / "sources"
-
-_VARIANT_RE = re.compile(
-    r"^(?:variant of|old variant of|also written)\s+(\S)"
+_sources_env = os.environ.get("TRIEWUBI_SOURCES")
+SOURCES = (
+    Path(_sources_env)
+    if _sources_env
+    else Path(__file__).resolve().parent.parent.parent / "sources"
 )
+
+_VARIANT_RE = re.compile(r"^(?:variant of|old variant of|also written)\s+(\S)")
 _CROSSREF_RE = re.compile(
     r"^(?:variant of|old variant of|also written|see |also pr\.|used in )"
 )
@@ -112,7 +116,9 @@ def build(
             continue
 
         group_set = set(chars)
-        chars_sorted = sorted(chars, key=lambda c: _popularity(c, spelling[c].charset, freq))
+        chars_sorted = sorted(
+            chars, key=lambda c: _popularity(c, spelling[c].charset, freq)
+        )
 
         for ch in chars:
             if ch in variant_of:
@@ -143,7 +149,10 @@ def build(
             ch_tier = _charset_tier(spelling[ch].charset)
             if ch_tier == 1 and (ch not in cedict or ch in cedict_is_only_crossref):
                 for candidate in chars_sorted:
-                    if candidate != ch and _charset_tier(spelling[candidate].charset) == 0:
+                    if (
+                        candidate != ch
+                        and _charset_tier(spelling[candidate].charset) == 0
+                    ):
                         variant_of[ch] = candidate
                         break
 
@@ -155,11 +164,15 @@ def build(
             continue
 
         # Sort for consistent homophone selection
-        chars_sorted = sorted(chars, key=lambda c: _popularity(c, spelling[c].charset, freq))
+        chars_sorted = sorted(
+            chars, key=lambda c: _popularity(c, spelling[c].charset, freq)
+        )
 
         def _pop(ch: str) -> int:
             """Popularity rank for sorting: lower = more common."""
-            return _charset_tier(spelling[ch].charset) * 1_000_000 + freq.get(ch, 999_999)
+            return _charset_tier(spelling[ch].charset) * 1_000_000 + freq.get(
+                ch, 999_999
+            )
 
         for ch in chars:
             # Variant relationships (all of them, no cap)
@@ -167,19 +180,23 @@ def build(
                 if other == ch:
                     continue
                 if variant_of.get(ch) == other:
-                    related[ch].append({
-                        "char": other,
-                        "type": "more-popular-variant",
-                        "pinyin": reading,
-                        "pop": _pop(other),
-                    })
+                    related[ch].append(
+                        {
+                            "char": other,
+                            "type": "more-popular-variant",
+                            "pinyin": reading,
+                            "pop": _pop(other),
+                        }
+                    )
                 elif variant_of.get(other) == ch:
-                    related[ch].append({
-                        "char": other,
-                        "type": "less-popular-variant",
-                        "pinyin": reading,
-                        "pop": _pop(other),
-                    })
+                    related[ch].append(
+                        {
+                            "char": other,
+                            "type": "less-popular-variant",
+                            "pinyin": reading,
+                            "pop": _pop(other),
+                        }
+                    )
 
             # Homophone relationships (capped to top-N most common)
             homophones_added = 0
@@ -188,12 +205,14 @@ def build(
                     continue
                 if variant_of.get(ch) == other or variant_of.get(other) == ch:
                     continue  # already a variant
-                related[ch].append({
-                    "char": other,
-                    "type": "homophone",
-                    "pinyin": reading,
-                    "pop": _pop(other),
-                })
+                related[ch].append(
+                    {
+                        "char": other,
+                        "type": "homophone",
+                        "pinyin": reading,
+                        "pop": _pop(other),
+                    }
+                )
                 homophones_added += 1
                 if homophones_added >= MAX_HOMOPHONES:
                     break
@@ -216,7 +235,11 @@ def build(
                 if key not in seen_homophone:
                     seen_homophone.add(key)
                     unique.append(r)
-        type_order = {"more-popular-variant": 0, "homophone": 1, "less-popular-variant": 2}
+        type_order = {
+            "more-popular-variant": 0,
+            "homophone": 1,
+            "less-popular-variant": 2,
+        }
         unique.sort(key=lambda r: (type_order.get(r["type"], 9), r.get("pop", 999_999)))
         if unique:
             deduped[char] = unique
@@ -278,6 +301,7 @@ def main() -> None:
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(related, f, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     import os
+
     fsize = os.path.getsize(out_path) / 1024 / 1024
     print(f"\nWrote {chars_with_rels:,} entries to {out_path} ({fsize:.1f} MB)")
 

@@ -8,9 +8,16 @@ Format: CSV with columns: frequency_rank, character, pinyin, definition,
 from __future__ import annotations
 
 import csv
+import os
 from pathlib import Path
 
-HANZI_DB_CSV = Path(__file__).resolve().parent.parent.parent.parent / "sources" / "hanziDB.csv" / "hanzi_db.csv"
+_sources_env = os.environ.get("TRIEWUBI_SOURCES")
+_sources = (
+    Path(_sources_env)
+    if _sources_env
+    else Path(__file__).resolve().parent.parent.parent.parent / "sources"
+)
+HANZI_DB_CSV = _sources / "hanziDB.csv" / "hanzi_db.csv"
 
 
 def parse(path: Path | None = None) -> dict[str, int]:

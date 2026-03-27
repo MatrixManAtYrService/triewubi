@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "animcjk-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1773069710,
+        "narHash": "sha256-TZhZwKVLaC/4Aw88a2RL91BX4oos45LJjcpSI/xiTec=",
+        "owner": "parsimonhi",
+        "repo": "animCJK",
+        "rev": "46bbd0baa3394c8f13d8b022e03b701af36dc945",
+        "type": "github"
+      },
+      "original": {
+        "owner": "parsimonhi",
+        "repo": "animCJK",
+        "type": "github"
+      }
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -15,6 +31,38 @@
       "original": {
         "owner": "numtide",
         "repo": "flake-utils",
+        "type": "github"
+      }
+    },
+    "kage-engine-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1702716404,
+        "narHash": "sha256-LyQQdePWtnGgW3OkGjhhPCsMrzpMJ0u/5zmbnn8cDxk=",
+        "owner": "HowardZorn",
+        "repo": "kage-engine",
+        "rev": "585ec81878f3c6df8e9cc25abf5225bde101592f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "HowardZorn",
+        "repo": "kage-engine",
+        "type": "github"
+      }
+    },
+    "makemeahanzi-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1772994740,
+        "narHash": "sha256-0ZNsviBaxDDbyFGOA+DFg4SMfDZJHHreoGSAm/r+FGM=",
+        "owner": "skishore",
+        "repo": "makemeahanzi",
+        "rev": "bddc96d41bef78427ed0e034e9f7e31d71fd1b92",
+        "type": "github"
+      },
+      "original": {
+        "owner": "skishore",
+        "repo": "makemeahanzi",
         "type": "github"
       }
     },
@@ -80,12 +128,32 @@
         "type": "github"
       }
     },
+    "rime-wubi-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1723791302,
+        "narHash": "sha256-P0rf8HPURbtzL6yPfPjRJ+1pOAFsGUcRy+4nyPW3h+A=",
+        "owner": "myshiqiqi",
+        "repo": "rime-wubi",
+        "rev": "e5c4bc88684d0c1549da393dd8ba845e48e66973",
+        "type": "github"
+      },
+      "original": {
+        "owner": "myshiqiqi",
+        "repo": "rime-wubi",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
+        "animcjk-src": "animcjk-src",
         "flake-utils": "flake-utils",
+        "kage-engine-src": "kage-engine-src",
+        "makemeahanzi-src": "makemeahanzi-src",
         "nixpkgs": "nixpkgs",
         "pyproject-build-systems": "pyproject-build-systems",
         "pyproject-nix": "pyproject-nix",
+        "rime-wubi-src": "rime-wubi-src",
         "uv2nix": "uv2nix"
       }
     },
