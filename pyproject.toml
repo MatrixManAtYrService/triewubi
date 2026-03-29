@@ -36,3 +36,12 @@ dev = [
     "pycccedict>=1.2.0",
     "kaikki-json>=0.1.1",
 ]
+parity = [
+    "selenium>=4.0",
+]
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore::DeprecationWarning:websockets",
+    "ignore::DeprecationWarning:uvicorn",
+]

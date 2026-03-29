@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Toy Python</title></head>
+<body>
+<div id="app" data-render-seq="0">
+  <div id="status">idle</div>
+  <div id="buffer"></div>
+  <div id="committed"></div>
+  <div id="item-count">0</div>
+</div>
+<script>
+let renderSeq = 0;
+const ws = new WebSocket("ws://" + location.host + "/ws");
+
+function render(data) {
+  renderSeq++;
+  const app = document.getElementById("app");
+  app.dataset.renderSeq = String(renderSeq);
+
+  document.getElementById("status").textContent = data.status;
+  document.getElementById("buffer").textContent = data.buffer;
+
+  const committedEl = document.getElementById("committed");
+  committedEl.innerHTML = "";
+  for (const item of data.committed) {
+    const span = document.createElement("span");
+    span.className = "item";
+    span.textContent = item;
+    committedEl.appendChild(span);
+  }
+
+  document.getElementById("item-count").textContent = String(data.committed.length);
+
+  const stateObj = {status: data.status, buffer: data.buffer, committed: data.committed.slice()};
+  console.log("[state]", stateObj);
+  (window._stateLog = window._stateLog || []).push(stateObj);
+}
+
+ws.addEventListener("message", (e) => {
+  render(JSON.parse(e.data));
+});
+
+document.addEventListener("keydown", (e) => {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  if (e.key === "Backspace") {
+    e.preventDefault();
+    ws.send("Backspace");
+  } else if (e.key === " ") {
+    e.preventDefault();
+    ws.send(" ");
+  } else if (e.key.length === 1 && e.key >= "a" && e.key <= "z") {
+    e.preventDefault();
+    ws.send(e.key);
+  }
+});
+</script>
+</body>
+</html>

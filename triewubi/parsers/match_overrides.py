@@ -16,9 +16,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-MATCH_OVERRIDES_JSON = (
-    Path(__file__).resolve().parent.parent / "data" / "match_overrides.json"
-)
+_DATA = Path(__file__).resolve().parent.parent / "data"
+
+
+def _overrides_path(version: str = "06") -> Path:
+    """Return the match_overrides.json path for a given wubi version."""
+    return _DATA / version / "match_overrides.json"
+
+
+# Backward compat alias
+MATCH_OVERRIDES_JSON = _overrides_path("06")
 
 
 def _normalize_entry(value: str | dict) -> dict:
@@ -46,24 +53,25 @@ def _normalize(overrides: dict) -> dict:
     return result
 
 
-def load(path: Path | None = None) -> dict:
+def load(path: Path | None = None, version: str = "06") -> dict:
     """Load match overrides from JSON.  Returns empty dict if file missing.
 
     Legacy entries (position → radical string) are normalized to the new
     format (position → {"radical": str, "stroke_map": [[int]] | null}).
     """
     if path is None:
-        path = MATCH_OVERRIDES_JSON
+        path = _overrides_path(version)
     if not path.exists():
         return {}
     raw = json.loads(path.read_text(encoding="utf-8"))
     return _normalize(raw)
 
 
-def save(overrides: dict, path: Path | None = None) -> None:
+def save(overrides: dict, path: Path | None = None, version: str = "06") -> None:
     """Write match overrides to JSON with indent=2."""
     if path is None:
-        path = MATCH_OVERRIDES_JSON
+        path = _overrides_path(version)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(overrides, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

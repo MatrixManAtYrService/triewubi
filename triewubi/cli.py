@@ -98,14 +98,6 @@ def _load_definition_sources(
 
 @app.command()
 def serve(
-    wubi_dict: Path = typer.Option(
-        DATA / "wubi.dict.yaml",
-        help="Path to the Wubi 06 dictionary (rime format)",
-    ),
-    spelling_dict: Path = typer.Option(
-        DATA / "wb_spelling.dict.yaml",
-        help="Path to the wb_spelling pseudo-dictionary",
-    ),
     hanzi_dict: Path = typer.Option(
         DATA / "dictionary.jsonl",
         help="Path to the Make Me a Hanzi dictionary",
@@ -125,7 +117,7 @@ def serve(
         False, "-l", "--log", help="Write debug log to ./triewubi_server.log"
     ),
 ) -> None:
-    """Start the triewubi WebSocket server."""
+    """Start the triewubi WebSocket server (loads all available Wubi versions)."""
     from triewubi.logging import setup_file_logging, setup_stderr_logging
 
     if log:
@@ -135,24 +127,19 @@ def serve(
 
     import uvicorn
 
+    from triewubi.keys import VERSIONS
     from triewubi.parsers import (
         makemeahanzi,
+        match_overrides,
         radical_atlas,
         source_selection,
         wb_spelling,
         wubi_dict as wd,
     )
-    from triewubi.server import create_app
+    from triewubi.server import VersionResources, create_app
     from triewubi.trie import build
 
-    typer.echo(f"Loading wubi dict from {wubi_dict} ...")
-    wubi_entries = wd.parse(wubi_dict)
-    typer.echo(f"  {len(wubi_entries)} entries")
-
-    typer.echo(f"Loading spelling dict from {spelling_dict} ...")
-    spelling = wb_spelling.parse(spelling_dict)
-    typer.echo(f"  {len(spelling)} characters")
-
+    # Shared data (version-independent)
     typer.echo(f"Loading hanzi dict from {hanzi_dict} ...")
     hanzi = makemeahanzi.parse(hanzi_dict)
     typer.echo(f"  {len(hanzi)} characters")
@@ -176,26 +163,75 @@ def serve(
     definitions = source_selection.load(definitions_path)
     typer.echo(f"  {len(definitions)} entries")
 
-    from triewubi.parsers import match_overrides
+    # Per-version loading
+    versions: dict[str, VersionResources] = {}
+    for ver, ver_info in VERSIONS.items():
+        ver_dir = DATA / ver
+        wubi_path = ver_dir / "wubi.dict.yaml"
+        # Fall back to SOURCES for versions without local data copies
+        if not wubi_path.exists():
+            wubi_path = SOURCES / "rime-wubi" / "tables" / ver / "wubi.dict.yaml"
+        if not wubi_path.exists():
+            typer.echo(f"Skipping Wubi {ver} — no wubi.dict.yaml found")
+            continue
 
-    overrides = match_overrides.load()
-    typer.echo("Building trie ...")
-    trie = build(wubi_entries, spelling, hanzi, definitions, overrides=overrides)
-    typer.echo(f"  {trie.root.count_reachable()} total reachable entries")
+        typer.echo(f"\n--- Wubi {ver} ---")
+        typer.echo(f"Loading wubi dict from {wubi_path} ...")
+        wubi_entries = wd.parse(wubi_path)
+        typer.echo(f"  {len(wubi_entries)} entries")
 
-    atlas_path = DATA / "radical_atlas.ndjson"
-    if atlas_path.exists():
-        typer.echo(f"Loading radical atlas from {atlas_path} ...")
-        atlas = radical_atlas.parse(atlas_path)
-        typer.echo(f"  {len(atlas)} radicals")
-    else:
-        typer.echo("Radical atlas not found — run 'triewubi build-atlas' to generate")
-        atlas = {}
+        spelling_path = ver_dir / "wb_spelling.dict.yaml"
+        if not spelling_path.exists():
+            spelling_path = (
+                SOURCES / "rime-wubi" / "tables" / ver / "wb_spelling.dict.yaml"
+            )
+        if spelling_path.exists():
+            typer.echo(f"Loading spelling dict from {spelling_path} ...")
+            spelling = wb_spelling.parse(spelling_path)
+            typer.echo(f"  {len(spelling)} characters")
+        else:
+            typer.echo("  No spelling dict found — pinyin/charset unavailable")
+            spelling = {}
 
+        keys = ver_info["keys"]
+        overrides = match_overrides.load(version=ver)
+
+        typer.echo(f"Building trie for Wubi {ver} ...")
+        trie = build(
+            wubi_entries, spelling, hanzi, definitions,
+            overrides=overrides, keys=keys,
+        )
+        typer.echo(f"  {trie.root.count_reachable()} total reachable entries")
+
+        atlas_path = ver_dir / "radical_atlas.ndjson"
+        if atlas_path.exists():
+            typer.echo(f"Loading radical atlas from {atlas_path} ...")
+            atlas = radical_atlas.parse(atlas_path)
+            typer.echo(f"  {len(atlas)} radicals")
+        else:
+            typer.echo("  Radical atlas not found — run 'triewubi build-atlas' to generate")
+            atlas = {}
+
+        versions[ver] = VersionResources(
+            trie=trie,
+            graphics=graphics,
+            hanzi=hanzi,
+            overrides=overrides,
+            atlas=atlas,
+            keys=keys,
+            mnemonics=ver_info["mnemonics"],
+            version=ver,
+        )
+
+    if not versions:
+        typer.echo("No Wubi versions could be loaded!", err=True)
+        raise typer.Exit(1)
+
+    typer.echo(f"\nServing {len(versions)} version(s): {', '.join(sorted(versions))}")
     typer.echo(f"Serving on {host}:{port}")
-    typer.echo(f"  Stroke visualizer: http://{host}:{port}/")
-    app = create_app(trie, graphics=graphics, hanzi=hanzi, atlas=atlas)
-    uvicorn.run(app, host=host, port=port)
+    typer.echo(f"  Stroke visualizer: http://{host}:{port}/wubi/06/")
+    server_app = create_app(versions)
+    uvicorn.run(server_app, host=host, port=port)
 
 
 @app.command()
@@ -208,13 +244,27 @@ def build_atlas(
         SOURCES / "makemeahanzi" / "graphics.txt",
         help="Path to the Make Me a Hanzi graphics (stroke SVG data)",
     ),
-    output: Path = typer.Option(
-        SOURCES / "radical_atlas.ndjson",
-        help="Output path for the radical atlas NDJSON file",
+    output: Path | None = typer.Option(
+        None,
+        help="Output path (default: data/{version}/radical_atlas.ndjson)",
+    ),
+    version: str = typer.Option(
+        "06",
+        "--version",
+        help="Wubi version (86, 98, 06)",
     ),
 ) -> None:
-    """Build a radical atlas: SVG strokes for each Wubi 06 radical."""
+    """Build a radical atlas: SVG strokes for each Wubi version's radicals."""
+    from triewubi.keys import VERSIONS
     from triewubi.parsers import makemeahanzi, radical_atlas
+
+    if version not in VERSIONS:
+        typer.echo(f"Unknown version '{version}'. Valid: {', '.join(sorted(VERSIONS))}", err=True)
+        raise typer.Exit(1)
+
+    keys = VERSIONS[version]["keys"]
+    if output is None:
+        output = DATA / version / "radical_atlas.ndjson"
 
     typer.echo(f"Loading hanzi dict from {hanzi_dict} ...")
     hanzi = makemeahanzi.parse(hanzi_dict)
@@ -224,8 +274,8 @@ def build_atlas(
     graphics = makemeahanzi.parse_graphics(graphics_dict)
     typer.echo(f"  {len(graphics)} characters with stroke data")
 
-    typer.echo("Building radical atlas ...")
-    entries = radical_atlas.build_atlas(hanzi, graphics)
+    typer.echo(f"Building radical atlas for Wubi {version} ...")
+    entries = radical_atlas.build_atlas(hanzi, graphics, keys=keys)
 
     standalone = sum(
         1 for e in entries if any(f.source == "standalone" for f in e.forms)
@@ -239,6 +289,7 @@ def build_atlas(
     if no_forms:
         typer.echo(f"  Missing: {' '.join(no_forms)}")
 
+    output.parent.mkdir(parents=True, exist_ok=True)
     radical_atlas.write_atlas(entries, output)
     typer.echo(f"Written to {output}")
 
@@ -459,11 +510,11 @@ def compare_definitions(
 @app.command()
 def stats(
     wubi_dict: Path = typer.Option(
-        DATA / "wubi.dict.yaml",
+        DATA / "06" / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     spelling_dict: Path = typer.Option(
-        DATA / "wb_spelling.dict.yaml",
+        DATA / "06" / "wb_spelling.dict.yaml",
         help="Path to the wb_spelling pseudo-dictionary",
     ),
     hanzi_dict: Path = typer.Option(
@@ -664,7 +715,7 @@ def stats(
 @app.command()
 def missing_graphics(
     wubi_dict: Path = typer.Option(
-        DATA / "wubi.dict.yaml",
+        DATA / "06" / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     graphics_dict: Path = typer.Option(
@@ -1020,7 +1071,7 @@ def client(
     init: str = typer.Argument(
         "", help="Hanzi to pre-populate (restore previous session)"
     ),
-    url: str = typer.Option("ws://127.0.0.1:8686/ws", help="WebSocket server URL"),
+    url: str = typer.Option("ws://127.0.0.1:8686/wubi/06/ws", help="WebSocket server URL"),
     c: bool = typer.Option(
         False, "-c", help="Headless: print buffer (like ctrl-c) and exit"
     ),
@@ -1060,7 +1111,7 @@ def client(
 @app.command()
 def derive_radicals(
     wubi_dict: Path = typer.Option(
-        DATA / "wubi.dict.yaml",
+        DATA / "06" / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     hanzi_dict: Path = typer.Option(
@@ -1223,10 +1274,6 @@ def inspect_radicals(
     prefix: str = typer.Argument(
         "", help="Wubi prefix to inspect (e.g. 'ag'). Empty = root."
     ),
-    wubi_dict: Path = typer.Option(
-        DATA / "wubi.dict.yaml",
-        help="Path to the Wubi 06 dictionary (rime format)",
-    ),
     hanzi_dict: Path = typer.Option(
         DATA / "dictionary.jsonl",
         help="Path to the Make Me a Hanzi dictionary",
@@ -1236,6 +1283,11 @@ def inspect_radicals(
         "--definitions",
         help="Path to source_selection.json",
     ),
+    version: str = typer.Option(
+        "06",
+        "--version",
+        help="Wubi version (86, 98, 06)",
+    ),
 ) -> None:
     """Show live radicals at a trie prefix — which radicals are still reachable.
 
@@ -1244,7 +1296,7 @@ def inspect_radicals(
     """
     from tabulate import tabulate
 
-    from triewubi.keys import KEYS
+    from triewubi.keys import VERSIONS
     from triewubi.parsers import (
         makemeahanzi,
         match_overrides,
@@ -1254,14 +1306,26 @@ def inspect_radicals(
     )
     from triewubi.trie import build
 
+    if version not in VERSIONS:
+        typer.echo(f"Unknown version '{version}'. Valid: {', '.join(sorted(VERSIONS))}", err=True)
+        raise typer.Exit(1)
+
+    keys = VERSIONS[version]["keys"]
+    ver_dir = DATA / version
+    wubi_path = ver_dir / "wubi.dict.yaml"
+    if not wubi_path.exists():
+        wubi_path = SOURCES / "rime-wubi" / "tables" / version / "wubi.dict.yaml"
+
     typer.echo("Loading data ...")
-    entries = wd.parse(wubi_dict)
-    spelling_path = wubi_dict.parent / "wb_spelling.dict.yaml"
+    entries = wd.parse(wubi_path)
+    spelling_path = ver_dir / "wb_spelling.dict.yaml"
+    if not spelling_path.exists():
+        spelling_path = SOURCES / "rime-wubi" / "tables" / version / "wb_spelling.dict.yaml"
     spelling = wb_spelling.parse(spelling_path) if spelling_path.exists() else {}
     hanzi = makemeahanzi.parse(hanzi_dict)
     defs = source_selection.load(definitions_path) if definitions_path.exists() else {}
-    overrides = match_overrides.load()
-    trie = build(entries, spelling, hanzi, defs, overrides=overrides)
+    overrides = match_overrides.load(version=version)
+    trie = build(entries, spelling, hanzi, defs, overrides=overrides, keys=keys)
 
     # Handle digit suffix: "amu1" → prefix "amu", select candidate 1
     select_idx = None
@@ -1302,24 +1366,23 @@ def inspect_radicals(
         from triewubi.keys import describe_input, describe_input_for_char
 
         if len(text) == 1:
-            im = describe_input_for_char(stem, text, hanzi, overrides)
+            im = describe_input_for_char(stem, text, hanzi, overrides, keys=keys)
         else:
             # Phrase: narrow each character's assigned keys independently
             from triewubi.radical_matching import identify_live_radicals
             from triewubi.stroke_viz import keys_per_char
 
-            im = describe_input(prefix)
+            im = describe_input(prefix, keys=keys)
             kpc = keys_per_char(text, len(prefix))
             for char_idx, key_indices in enumerate(kpc):
                 if not key_indices:
                     continue
                 c = text[char_idx]
-                # Use the character's real stem for override lookup
                 ch_entry = trie.char_index.get(c)
                 ch_stem = (ch_entry.stem or ch_entry.code) if ch_entry else ""
                 if not ch_stem:
                     ch_stem = "".join(prefix[i] for i in key_indices)
-                live = identify_live_radicals(c, ch_stem, hanzi, overrides)
+                live = identify_live_radicals(c, ch_stem, hanzi, overrides, keys=keys)
                 for ki in key_indices:
                     letter = prefix[ki]
                     if letter in live:
@@ -1359,7 +1422,7 @@ def inspect_radicals(
     rows = []
     for key in sorted(branches, key=lambda k: "gfdsahjklmtrewqyuiopnbvcx".index(k)):
         branch = branches[key]
-        ki = KEYS[key]
+        ki = keys[key]
         lr = branch.get("live_radicals")
         full_count = len(ki.radicals)
         live_count = len(lr) if lr else full_count
@@ -1389,7 +1452,7 @@ def inspect_radicals(
 @app.command()
 def radical_coverage(
     wubi_dict: Path = typer.Option(
-        DATA / "wubi.dict.yaml",
+        DATA / "06" / "wubi.dict.yaml",
         help="Path to the Wubi 06 dictionary (rime format)",
     ),
     hanzi_dict: Path = typer.Option(
@@ -1497,7 +1560,7 @@ def radical_coverage(
 @app.command()
 def build_related(
     spelling_dict: Path = typer.Option(
-        DATA / "wb_spelling.dict.yaml",
+        DATA / "06" / "wb_spelling.dict.yaml",
         help="Path to the wb_spelling pseudo-dictionary",
     ),
 ) -> None:
@@ -1552,7 +1615,7 @@ def _find_next_unmapped() -> str:
 
     overrides = match_overrides.load()
     freq = hanzi_freq.parse()
-    wubi_entries = wubi_dict.parse(DATA / "wubi.dict.yaml")
+    wubi_entries = wubi_dict.parse(DATA / "06" / "wubi.dict.yaml")
 
     # Build char→stem mapping (prefer entries with stem, then longest code)
     char_stems: dict[str, str] = {}
@@ -1649,9 +1712,9 @@ def _main(
         raise typer.Exit(1)
 
     if browser:
-        webbrowser.open(f"http://127.0.0.1:{port}/")
+        webbrowser.open(f"http://127.0.0.1:{port}/wubi/06/")
 
-    ws_url = f"ws://127.0.0.1:{port}/ws"
+    ws_url = f"ws://127.0.0.1:{port}/wubi/06/ws"
     try:
         headless = c or q or j
         if headless:

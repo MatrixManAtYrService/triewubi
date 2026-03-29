@@ -138,6 +138,7 @@
             pkgs.ruff
             pkgs.ty
             pkgs.nodejs
+            pkgs.docker-compose
           ];
           env = {
             UV_NO_SYNC = "1";

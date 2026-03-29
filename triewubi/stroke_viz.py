@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from triewubi.keys import KEYS, MNEMONIC_ITEMS, ZONE_NAMES
+from triewubi.keys import KEYS, MNEMONIC_ITEMS, ZONE_NAMES, KeyInfo, MnemonicItem
 from triewubi.parsers.makemeahanzi import GraphicsEntry, HanziEntry
 from triewubi.parsers.radical_atlas import RadicalForm
 
@@ -239,7 +239,7 @@ def _id_code_keys(stem: str, n_components: int) -> set[int]:
 
 def _leaf_radical_count(
     comp_str: str,
-    hanzi: dict | None,
+    decompositions: dict[str, str] | None,
     max_depth: int = 3,
 ) -> int:
     """Count leaf-level radicals by recursively decomposing a component.
@@ -248,25 +248,25 @@ def _leaf_radical_count(
     radicals (recursively).  A component with no further decomposition
     contributes 1.
     """
-    if max_depth <= 0 or not hanzi:
+    if max_depth <= 0 or not decompositions:
         return 1
-    # Try to decompose: either inline IDS (len > 1) or lookup in hanzi
+    # Try to decompose: either inline IDS (len > 1) or lookup in decompositions
     if len(comp_str) == 1:
-        he = hanzi.get(comp_str)
-        if he and he.decomposition and he.decomposition != "？":
-            sub = _parse_top_components(he.decomposition)
+        decomp = decompositions.get(comp_str, "")
+        if decomp and decomp != "？":
+            sub = _parse_top_components(decomp)
             if len(sub) > 1:
-                return sum(_leaf_radical_count(s, hanzi, max_depth - 1) for s in sub)
+                return sum(_leaf_radical_count(s, decompositions, max_depth - 1) for s in sub)
         return 1
     sub = _parse_top_components(comp_str)
     if len(sub) > 1:
-        return sum(_leaf_radical_count(s, hanzi, max_depth - 1) for s in sub)
+        return sum(_leaf_radical_count(s, decompositions, max_depth - 1) for s in sub)
     return 1
 
 
 def _per_component_leaf_counts(
     components: list[str],
-    hanzi: dict | None,
+    decompositions: dict[str, str] | None,
     stem_len: int,
 ) -> list[int]:
     """Compute leaf radical counts per top-level component.
@@ -275,7 +275,7 @@ def _per_component_leaf_counts(
     stem_len or we can't decompose further.  This tells us how many
     stem keys each component should receive.
     """
-    counts = [_leaf_radical_count(c, hanzi, max_depth=3) for c in components]
+    counts = [_leaf_radical_count(c, decompositions, max_depth=3) for c in components]
     # Cap total to stem_len (at most 1 trailing id code is common;
     # don't over-decompose past what the stem needs)
     total = sum(counts)
@@ -291,7 +291,7 @@ def _assign_strokes_to_keys(
     num_strokes: int,
     *,
     stem: str = "",
-    hanzi: dict | None = None,
+    decompositions: dict[str, str] | None = None,
     decomposition: str = "",
 ) -> list[list[int] | None]:
     """Map each stroke to key indices based on its decomposition component.
@@ -302,10 +302,10 @@ def _assign_strokes_to_keys(
     3. Atomic (all matches None) → split proportionally across keys
     4. Normal → group by matches[i][0], distribute keys to components
 
-    When *hanzi* is provided, recursively decomposes components to get
-    a more accurate leaf-radical count.  This improves key distribution
-    and identification code detection for characters whose top-level
-    decomposition has fewer components than the stem has keys.
+    When *decompositions* is provided, recursively decomposes components
+    to get a more accurate leaf-radical count.  This improves key
+    distribution and identification code detection for characters whose
+    top-level decomposition has fewer components than the stem has keys.
 
     Returns a list of lists of key indices per stroke.  Most strokes get
     a single-element list, but when there are more keys than strokes (e.g.
@@ -339,10 +339,10 @@ def _assign_strokes_to_keys(
     # more accurately (e.g. 命 ⿹令口: 令→3 leaves + 口→1 = 4, matching
     # stem "wgkb" length 4, so no id codes).
     comp_names: list[str] = []
-    if hanzi and decomposition:
+    if decompositions and decomposition:
         comp_names = _parse_top_components(decomposition)
     leaf_counts = (
-        _per_component_leaf_counts(comp_names, hanzi, len(stem))
+        _per_component_leaf_counts(comp_names, decompositions, len(stem))
         if comp_names and len(comp_names) == n_comp
         else [1] * n_comp
     )
@@ -469,6 +469,7 @@ def _annotate_strokes(
     active_stem_positions: set[int] | None = None,
     phrase_code: str = "",
     char_global_keys: list[int] | None = None,
+    keys: dict[str, KeyInfo] | None = None,
 ) -> list[dict]:
     """Produce per-stroke annotations explaining why each stroke got its color.
 
@@ -546,7 +547,8 @@ def _annotate_strokes(
             comp_idx = m[0]
             comp_name = comp_names.get(comp_idx, "?")
             ann["component"] = comp_name
-            k = KEYS.get(key_letter.lower())
+            _keys = keys or KEYS
+            k = _keys.get(key_letter.lower())
             zone_name = ""
             if k:
                 zone_zh, zone_en = ZONE_NAMES[k.zone]
@@ -651,7 +653,7 @@ def stroke_color_indices_for_char(
     active_color_indices: list[int],
     *,
     stem: str = "",
-    hanzi: dict | None = None,
+    decompositions: dict[str, str] | None = None,
     decomposition: str = "",
 ) -> list[int]:
     """Compute 1-based color indices using stem-aware key masking.
@@ -668,7 +670,7 @@ def stroke_color_indices_for_char(
         full_keys,
         num_strokes,
         stem=stem,
-        hanzi=hanzi,
+        decompositions=decompositions,
         decomposition=decomposition,
     )
     assignments = _inherit_neighbors(assignments)
@@ -688,6 +690,7 @@ def compute_stroke_colors(
     graphics: dict[str, GraphicsEntry],
     char_stems: dict[str, str],
     overrides: dict | None = None,
+    keys: dict[str, KeyInfo] | None = None,
 ) -> list[list[list[int] | None]]:
     """Compute stroke color indices for all committed items.
 
@@ -697,6 +700,7 @@ def compute_stroke_colors(
     of int. Color indices are 1-based (1-4); 0 means gray/uncolored.
     None for a character means no graphics data available.
     """
+    decomps = {ch: he.decomposition for ch, he in hanzi.items() if he.decomposition}
     result: list[list[list[int] | None]] = []
 
     for item in committed:
@@ -747,7 +751,7 @@ def compute_stroke_colors(
                 active_stem_positions,
                 active_color_indices,
                 stem=char_stem,
-                hanzi=hanzi,
+                decompositions=decomps,
                 decomposition=decomp,
             )
             # Zone filtering: grey out strokes whose zone doesn't match
@@ -755,8 +759,9 @@ def compute_stroke_colors(
             if char_stem and ge:
                 from triewubi.radical_matching import get_zone_grey_strokes
 
+                _keys = keys or KEYS
                 # Override strokes: use radical stroke classification
-                zg = get_zone_grey_strokes(ch, char_stem, overrides, graphics)
+                zg = get_zone_grey_strokes(ch, char_stem, overrides, graphics, keys=_keys)
                 override_stroke_set: set[int] = set()
                 if overrides:
                     from triewubi.radical_matching import get_stroke_overrides
@@ -772,7 +777,7 @@ def compute_stroke_colors(
                     full_keys,
                     num_strokes,
                     stem=char_stem,
-                    hanzi=hanzi,
+                    decompositions=decomps,
                     decomposition=decomp,
                 )
                 asgn = _primary(_inherit_neighbors(asgn))
@@ -780,9 +785,7 @@ def compute_stroke_colors(
                     if si in override_stroke_set or si in zg or pos is None:
                         continue
                     if pos < len(char_stem):
-                        from triewubi.keys import KEYS as _KEYS
-
-                        ki = _KEYS.get(char_stem[pos])
+                        ki = _keys.get(char_stem[pos])
                         if ki and si < len(ge.medians) and ge.medians[si]:
                             if classify_stroke(ge.medians[si]) != ki.zone:
                                 zg.add(si)
@@ -800,12 +803,14 @@ def compute_stroke_annotations(
     hanzi: dict[str, HanziEntry],
     graphics: dict[str, GraphicsEntry],
     char_stems: dict[str, str],
+    keys: dict[str, KeyInfo] | None = None,
 ) -> list[list[list[dict] | None]]:
     """Compute per-stroke annotations for all committed items.
 
     Returns list (per item) of list (per char) of list (per stroke) of dict.
     None for a character means no graphics data available.
     """
+    decomps = {ch: he.decomposition for ch, he in hanzi.items() if he.decomposition}
     result: list[list[list[dict] | None]] = []
 
     for item in committed:
@@ -841,7 +846,7 @@ def compute_stroke_annotations(
                 full_keys,
                 num_strokes,
                 stem=char_stem,
-                hanzi=hanzi,
+                decompositions=decomps,
                 decomposition=decomposition,
             )
             assignments = _inherit_neighbors(assignments)
@@ -865,6 +870,7 @@ def compute_stroke_annotations(
                 active_stem_positions=active_stem_positions,
                 phrase_code=phrase_code,
                 char_global_keys=global_keys,
+                keys=keys,
             )
             item_annotations.append(annotations)
 
@@ -879,6 +885,7 @@ def _collect_item_matches(
     hanzi: dict[str, HanziEntry],
     char_stems: dict[str, str] | None,
     overrides: dict | None = None,
+    keys: dict[str, KeyInfo] | None = None,
 ) -> tuple[
     list[list[int]],
     list[set[int]],
@@ -922,7 +929,7 @@ def _collect_item_matches(
 
         so = get_stroke_overrides(ch, ch_stem, overrides) if ch_stem else {}
         zg = (
-            get_zone_grey_strokes(ch, ch_stem, overrides, graphics)
+            get_zone_grey_strokes(ch, ch_stem, overrides, graphics, keys=keys)
             if ch_stem
             else set()
         )
@@ -955,7 +962,7 @@ def _collect_item_matches(
                     _zone_grey_from_overrides,
                 )
                 phrase_zg = _zone_grey_from_overrides(
-                    phrase_overrides, ki, ch_stem, graphics,
+                    phrase_overrides, ki, ch_stem, graphics, keys=keys,
                 )
                 zg = zg | phrase_zg
         viz = build_char_viz(
@@ -966,6 +973,7 @@ def _collect_item_matches(
             stem=ch_stem,
             stroke_overrides=so or None,
             zone_grey_strokes=zg or None,
+            keys=keys,
         )
         if viz:
             char_matched.append(viz.pop("_matched", set()))
@@ -1001,6 +1009,7 @@ def compute_match_diagnostics(
     hanzi: dict[str, HanziEntry],
     char_stems: dict[str, str] | None = None,
     overrides: dict | None = None,
+    keys: dict[str, KeyInfo] | None = None,
 ) -> list[list[dict]]:
     """Compute per-key match diagnostics for all committed items.
 
@@ -1010,15 +1019,18 @@ def compute_match_diagnostics(
     This surfaces the same matched/unmatched info that the browser legend
     shows, making it available in the -j JSON output.
     """
+    decomps = {ch: he.decomposition for ch, he in hanzi.items() if he.decomposition}
     result: list[list[dict]] = []
 
     for item in committed:
         text = item["char"]
+        _keys = keys or KEYS
         _, char_matched, _, global_to_char, legend_code = _collect_item_matches(
             item,
             graphics,
             hanzi,
             char_stems,
+            keys=_keys,
         )
 
         # Detect key-face stems for any character in the item
@@ -1027,7 +1039,7 @@ def compute_match_diagnostics(
 
         diagnostics: list[dict] = []
         for i, key_letter in enumerate(legend_code):
-            k = KEYS.get(key_letter.lower())
+            k = _keys.get(key_letter.lower())
             if not k:
                 continue
 
@@ -1051,7 +1063,7 @@ def compute_match_diagnostics(
                 _parse_top_components(decomp) if decomp and decomp != "？" else []
             )
             n_effective = (
-                sum(_per_component_leaf_counts(components, hanzi, len(ch_stem)))
+                sum(_per_component_leaf_counts(components, decomps, len(ch_stem)))
                 if components
                 else 0
             )
@@ -1118,6 +1130,7 @@ def build_char_viz(
     stem: str = "",
     stroke_overrides: dict[int, list[int]] | None = None,
     zone_grey_strokes: set[int] | None = None,
+    keys: dict[str, KeyInfo] | None = None,
 ) -> dict | None:
     """Build visualization data for a single character."""
     ge = graphics.get(char)
@@ -1139,12 +1152,13 @@ def build_char_viz(
         stem_key_count = len(stem)
         full_keys = list(range(stem_key_count))
         decomp = he.decomposition if he else ""
+        decomps = {ch: he_.decomposition for ch, he_ in hanzi.items() if he_.decomposition}
         assignments = _assign_strokes_to_keys(
             matches,
             full_keys,
             num_strokes,
             stem=stem,
-            hanzi=hanzi,
+            decompositions=decomps,
             decomposition=decomp,
         )
         assignments = _inherit_neighbors(assignments)
@@ -1197,13 +1211,12 @@ def build_char_viz(
             for indices in stroke_overrides.values():
                 _override_strokes.update(indices)
         primary_asgn = _primary(assignments)
+        _keys = keys or KEYS
         for si, pos in enumerate(primary_asgn):
             if si in _override_strokes or si in _zg or pos is None:
                 continue
             if pos < len(stem):
-                from triewubi.keys import KEYS as _KEYS
-
-                ki = _KEYS.get(stem[pos])
+                ki = _keys.get(stem[pos])
                 if ki and si < len(ge.medians) and ge.medians[si]:
                     if classify_stroke(ge.medians[si]) != ki.zone:
                         _zg.add(si)
@@ -1253,6 +1266,7 @@ def _mnemonic_groups_viz(
     color: str,
     zone: int | None = None,
     graphics: dict[str, GraphicsEntry] | None = None,
+    mnemonic_items: dict[str, list[MnemonicItem]] | None = None,
 ) -> list[dict]:
     """Build mnemonic group visualization data for a key.
 
@@ -1261,7 +1275,10 @@ def _mnemonic_groups_viz(
     in the list (so the concatenation invariant is visible) but flagged for
     the renderer to hide.
     """
-    items = MNEMONIC_ITEMS.get(key_letter.lower(), [])
+    _mnemonics = mnemonic_items if mnemonic_items is not None else MNEMONIC_ITEMS
+    if _mnemonics is None:
+        return []
+    items = _mnemonics.get(key_letter.lower(), [])
     groups: list[dict] = []
     for item in items:
         viz = _radical_strokes_viz(
@@ -1290,6 +1307,8 @@ def build_viz_payload(
     hanzi: dict[str, HanziEntry],
     char_stems: dict[str, str] | None = None,
     overrides: dict | None = None,
+    keys: dict[str, KeyInfo] | None = None,
+    mnemonic_items: dict[str, list[MnemonicItem]] | None = None,
 ) -> dict:
     """Build the full visualization payload for all committed characters."""
     if not committed:
@@ -1301,8 +1320,9 @@ def build_viz_payload(
     for item in committed:
         text = item["char"]
         stem = item.get("stem", "") or item.get("code", "")
+        _keys = keys or KEYS
         _, char_matched, char_vizs, global_to_char, legend_code = _collect_item_matches(
-            item, graphics, hanzi, char_stems, overrides
+            item, graphics, hanzi, char_stems, overrides, keys=_keys
         )
 
         for ci, viz in enumerate(char_vizs):
@@ -1331,7 +1351,7 @@ def build_viz_payload(
         for i, key_letter in enumerate(legend_code):
             if i >= len(COLORS):
                 continue
-            k = KEYS.get(key_letter.lower())
+            k = _keys.get(key_letter.lower())
             if not k:
                 continue
             zone_zh, zone_en = ZONE_NAMES[k.zone]
@@ -1359,7 +1379,7 @@ def build_viz_payload(
             from triewubi.radical_matching import identify_live_radicals
 
             live = (
-                identify_live_radicals(ch, ch_stem, hanzi, overrides) if ch_stem else {}
+                identify_live_radicals(ch, ch_stem, hanzi, overrides, keys=_keys) if ch_stem else {}
             )
             live_rads = live.get(key_letter.lower())
             # Resolve the effective override for this legend position:
@@ -1443,6 +1463,7 @@ def build_viz_payload(
                 color,
                 k.zone,
                 graphics,
+                mnemonic_items=mnemonic_items,
             )
             # Filter mnemonic groups to only matched radicals when known
             if live_rads:
@@ -1534,6 +1555,8 @@ def build_intermediate_payload(
     hanzi: dict[str, HanziEntry],
     highlighted_key: str | None = None,
     overrides: dict | None = None,
+    keys: dict[str, KeyInfo] | None = None,
+    mnemonic_items: dict[str, list[MnemonicItem]] | None = None,
 ) -> dict:
     """Build visualization payload for intermediate keystroke states.
 
@@ -1541,6 +1564,7 @@ def build_intermediate_payload(
     available next keys around them.  When *highlighted_key* is set, that
     branch is visually emphasised and its candidates are shown in the center.
     """
+    _keys = keys or KEYS
     code = trie_state.get("input", "")
     branches = trie_state.get("branches", {})
 
@@ -1552,7 +1576,7 @@ def build_intermediate_payload(
         ring = []
         for key_letter in sorted(branches, key=lambda k: _QWERTY_ORDER.get(k, 99)):
             branch = branches[key_letter]
-            ki = KEYS.get(key_letter)
+            ki = _keys.get(key_letter)
             if not ki:
                 continue
             zone_zh, zone_en = ZONE_NAMES[ki.zone]
@@ -1581,6 +1605,7 @@ def build_intermediate_payload(
                         color,
                         ki.zone,
                         graphics,
+                        mnemonic_items=mnemonic_items,
                     ),
                 }
             )
@@ -1592,7 +1617,7 @@ def build_intermediate_payload(
         }
         _apply_highlight(
             result, highlighted_key, branches, code, atlas, graphics, hanzi,
-            overrides,
+            overrides, keys=_keys, mnemonic_items=mnemonic_items,
         )
         return result
 
@@ -1650,7 +1675,7 @@ def build_intermediate_payload(
                 })
         keys_info = []
         for i, ch in enumerate(code):
-            ki = KEYS.get(ch)
+            ki = _keys.get(ch)
             if ki:
                 zone_zh, zone_en = ZONE_NAMES[ki.zone]
                 keys_info.append(
@@ -1670,7 +1695,7 @@ def build_intermediate_payload(
         # Build keys_info for all typed keys (narrative stays visible)
         keys_info = []
         for i, ch in enumerate(code):
-            ki = KEYS.get(ch)
+            ki = _keys.get(ch)
             if ki:
                 zone_zh, zone_en = ZONE_NAMES[ki.zone]
                 keys_info.append(
@@ -1681,7 +1706,7 @@ def build_intermediate_payload(
                     }
                 )
         if len(code) == 1:
-            key_info = KEYS.get(code[0])
+            key_info = _keys.get(code[0])
             if key_info:
                 color = COLORS[0]
                 radicals = [
@@ -1689,17 +1714,18 @@ def build_intermediate_payload(
                     for rad in key_info.radicals
                 ]
                 zone_zh, zone_en = ZONE_NAMES[key_info.zone]
-                mnemonic_groups = _mnemonic_groups_viz(
+                center_mnemonic_groups = _mnemonic_groups_viz(
                     code[0],
                     atlas,
                     color,
                     key_info.zone,
                     graphics,
+                    mnemonic_items=mnemonic_items,
                 )
                 center = {
                     "mode": "radicals",
                     "radicals": radicals,
-                    "mnemonic_groups": mnemonic_groups,
+                    "mnemonic_groups": center_mnemonic_groups,
                     "key_info": keys_info[0] if keys_info else None,
                 }
             else:
@@ -1716,7 +1742,7 @@ def build_intermediate_payload(
     ring = []
     for key_letter in sorted(branches, key=lambda k: _QWERTY_ORDER.get(k, 99)):
         branch = branches[key_letter]
-        ki = KEYS.get(key_letter)
+        ki = _keys.get(key_letter)
         if not ki:
             continue
         zone_zh, zone_en = ZONE_NAMES[ki.zone]
@@ -1759,6 +1785,7 @@ def build_intermediate_payload(
                     color,
                     ki.zone,
                     graphics,
+                    mnemonic_items=mnemonic_items,
                 ),
             }
         )
@@ -1769,7 +1796,10 @@ def build_intermediate_payload(
         "center": center,
         "ring": ring,
     }
-    _apply_highlight(result, highlighted_key, branches, code, atlas, graphics, hanzi, overrides)
+    _apply_highlight(
+        result, highlighted_key, branches, code, atlas, graphics, hanzi,
+        overrides, keys=_keys, mnemonic_items=mnemonic_items,
+    )
     return result
 
 
@@ -1782,13 +1812,16 @@ def _apply_highlight(
     graphics: dict[str, GraphicsEntry],
     hanzi: dict[str, HanziEntry],
     overrides: dict | None = None,
+    keys: dict[str, KeyInfo] | None = None,
+    mnemonic_items: dict[str, list[MnemonicItem]] | None = None,
 ) -> None:
     """Add highlight/preview data to an intermediate payload in place."""
+    _keys = keys or KEYS
     if not highlighted_key or highlighted_key not in branches:
         return
     result["highlighted"] = highlighted_key.upper()
     branch = branches[highlighted_key]
-    hi_ki = KEYS.get(highlighted_key)
+    hi_ki = _keys.get(highlighted_key)
     if hi_ki:
         zone_zh, zone_en = ZONE_NAMES[hi_ki.zone]
         next_pos = len(code)
@@ -1803,6 +1836,7 @@ def _apply_highlight(
                 hi_color,
                 hi_ki.zone,
                 graphics,
+                mnemonic_items=mnemonic_items,
             ),
         }
     top = branch.get("top", []) if isinstance(branch, dict) else []

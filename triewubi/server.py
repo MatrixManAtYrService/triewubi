@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import structlog
 from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
+from triewubi.keys import KeyInfo
+from triewubi.keys.common import MnemonicItem
 from triewubi.parsers.makemeahanzi import GraphicsEntry, HanziEntry
 from triewubi.parsers.radical_atlas import RadicalForm
 from triewubi.stroke_viz import (
@@ -36,6 +39,20 @@ def _build_viz_html() -> str:
 VIZ_HTML = _build_viz_html()
 
 
+@dataclass
+class VersionResources:
+    """Bundle of per-version resources needed to serve a Wubi version."""
+
+    trie: WubiTrie
+    graphics: dict[str, GraphicsEntry]
+    hanzi: dict[str, HanziEntry]
+    overrides: dict
+    atlas: dict[str, list[RadicalForm]]
+    keys: dict[str, KeyInfo]
+    mnemonics: dict[str, list[MnemonicItem]] | None
+    version: str = "06"
+
+
 def _inject_provenance(
     items: list[dict],
     graphics: dict[str, GraphicsEntry],
@@ -58,38 +75,111 @@ def _inject_provenance(
             sources["matches"] = sources["decomposition"]
 
 
-def create_app(
-    trie: WubiTrie,
-    graphics: dict[str, GraphicsEntry] | None = None,
-    hanzi: dict[str, HanziEntry] | None = None,
-    atlas: dict[str, list[RadicalForm]] | None = None,
-) -> FastAPI:
-    from triewubi.parsers import match_overrides
+def _apply_override(
+    override: dict,
+    overrides: dict,
+    hanzi: dict,
+    keys: dict[str, KeyInfo] | None = None,
+) -> None:
+    """Validate and merge a single override into the overrides dict."""
+    from triewubi.keys import KEYS as _DEFAULT_KEYS
 
+    _keys = keys or _DEFAULT_KEYS
+
+    char = override["char"]
+    stem = override["stem"]
+    position = override["position"]
+    radical = override["radical"]
+    # Validate position is in range
+    if position < 0 or position >= len(stem):
+        raise ValueError(f"position {position} out of range for stem '{stem}'")
+    # Rule sentinels (e.g. __id_code__, __secondary_shape_filler__)
+    # mark the position as explained by a rule, not a radical match.
+    from triewubi.models import RULE_SENTINELS
+
+    if radical in RULE_SENTINELS:
+        entry: dict = {"radical": radical, "stroke_map": None}
+        overrides.setdefault(char, {}).setdefault(stem, {})[str(position)] = entry
+        return
+    # Validate radical is in the key's radical set
+    key_letter = stem[position]
+    ki = _keys.get(key_letter)
+    if ki is None:
+        raise ValueError(f"unknown key '{key_letter}'")
+    if radical not in ki.radicals:
+        raise ValueError(
+            f"radical '{radical}' not in KEYS['{key_letter}'].radicals"
+        )
+    # Merge — new format includes optional stroke map
+    stroke_map = override.get("stroke_map")
+    entry = {"radical": radical, "stroke_map": stroke_map}
+    overrides.setdefault(char, {}).setdefault(stem, {})[str(position)] = entry
+
+
+def _clear_override(data: dict, overrides: dict) -> None:
+    """Remove a single override position from the overrides dict."""
+    char = data["char"]
+    stem = data["stem"]
+    position = str(data["position"])
+    char_overrides = overrides.get(char, {})
+    stem_overrides = char_overrides.get(stem, {})
+    stem_overrides.pop(position, None)
+    # Clean up empty nesting
+    if not stem_overrides:
+        char_overrides.pop(stem, None)
+    if not char_overrides:
+        overrides.pop(char, None)
+
+
+def create_app(
+    versions: dict[str, VersionResources],
+    default_version: str = "06",
+) -> FastAPI:
     app = FastAPI(title="triewubi")
-    _graphics = graphics or {}
-    _hanzi = hanzi or {}
-    _atlas = atlas or {}
-    _overrides = match_overrides.load()
-    viz_clients: list[WebSocket] = []
-    tui_ws: list[WebSocket | None] = [None]  # mutable container for TUI ws ref
-    last_viz_payload: dict | None = None
-    last_committed: list[dict] = []
-    last_char_stems: dict[str, str] = {}
-    legend_highlight: dict[int, tuple[str, int]] = {}  # ws id → (key, index)
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "root_reachable": trie.root.count_reachable()}
+        return {
+            "status": "ok",
+            "versions": {
+                v: res.trie.root.count_reachable()
+                for v, res in versions.items()
+            },
+        }
 
-    @app.get("/", response_class=HTMLResponse)
-    def viz_page(response: Response):
-        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-        return VIZ_HTML
+    @app.get("/")
+    def root():
+        return RedirectResponse(f"/wubi/{default_version}/")
+
+    for ver, res in versions.items():
+        _mount_version(app, ver, res)
+
+    return app
+
+
+def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
+    """Mount all routes for a single Wubi version under /wubi/{version}/."""
+    from triewubi.parsers import match_overrides
+
+    trie = res.trie
+    _graphics = res.graphics
+    _hanzi = res.hanzi
+    _atlas = res.atlas
+    _overrides = res.overrides
+    _keys = res.keys
+    _mnemonics = res.mnemonics
+    prefix = f"/wubi/{version}"
+
+    # Per-version mutable state
+    viz_clients: list[WebSocket] = []
+    tui_ws: list[WebSocket | None] = [None]  # mutable container for TUI ws ref
+    last_viz_payload: list[dict | None] = [None]
+    last_committed: list[list[dict]] = [[]]
+    last_char_stems: list[dict[str, str]] = [{}]
+    legend_highlight: dict[int, tuple[str, int]] = {}  # ws id → (key, index)
 
     async def _broadcast_to_viz(payload: dict) -> None:
-        nonlocal last_viz_payload
-        last_viz_payload = payload
+        last_viz_payload[0] = payload
         dead: list[WebSocket] = []
         for ws in viz_clients:
             try:
@@ -132,7 +222,8 @@ def create_app(
     ) -> dict:
         """Build enriched viz payload for committed characters."""
         payload = build_viz_payload(
-            committed, _graphics, _hanzi, char_stems, _overrides
+            committed, _graphics, _hanzi, char_stems, _overrides,
+            keys=_keys, mnemonic_items=_mnemonics,
         )
         # Enrich character cards with definition/pinyin/etymology
         for ch_viz in payload.get("characters", []):
@@ -166,9 +257,8 @@ def create_app(
         committed: list[dict],
         char_stems: dict[str, str] | None = None,
     ) -> None:
-        nonlocal last_committed, last_char_stems
-        last_committed = committed
-        last_char_stems = char_stems or {}
+        last_committed[0] = committed
+        last_char_stems[0] = char_stems or {}
         payload = _build_committed_payload(committed, char_stems)
         # Add selection info for digit-selected items
         for item in committed:
@@ -202,17 +292,130 @@ def create_app(
         chars = [c.get("char", "") for c in committed]
         log.info(
             "broadcast_viz",
+            version=version,
             chars=chars,
             viz_clients=len(viz_clients),
             characters=len(payload.get("characters", [])),
         )
         await _broadcast_to_viz(payload)
 
-    @app.websocket("/ws")
+    def _build_legend_detail(
+        key_letter: str,
+        key_index: int,
+        payload: dict,
+        graphics: dict[str, GraphicsEntry],
+        hanzi: dict[str, HanziEntry],
+        overrides: dict,
+    ) -> dict | None:
+        """Build detail panel data for a highlighted legend key."""
+        from triewubi.stroke_viz import keys_per_char
+
+        ki = _keys.get(key_letter)
+        if not ki:
+            return None
+
+        # Validate the index against the legend
+        legend = payload.get("legend", [])
+        if key_index < 0 or key_index >= len(legend):
+            return None
+
+        # Use last_committed + last_char_stems to find the character and stem
+        # for this legend position.
+        _last_committed = last_committed[0]
+        _last_char_stems = last_char_stems[0]
+        char = ""
+        stem = ""
+        stem_pos = 0
+        pos = 0
+        for item in _last_committed:
+            text = item.get("char", "")
+            item_stem = _last_char_stems.get(text, "") if len(text) == 1 else ""
+            if len(text) == 1 and item_stem:
+                for sp, k in enumerate(item_stem):
+                    if pos == key_index:
+                        char = text
+                        stem = item_stem
+                        stem_pos = sp
+                        break
+                    pos += 1
+                if char:
+                    break
+            else:
+                # Phrase: each character contributes some keys
+                kpc = keys_per_char(text, len(item.get("code", "")))
+                for ci, indices in enumerate(kpc):
+                    for ki_idx in indices:
+                        if pos == key_index:
+                            ch = text[ci] if ci < len(text) else ""
+                            char = ch
+                            stem = _last_char_stems.get(ch, "")
+                            stem_pos = ki_idx
+                            break
+                        pos += 1
+                    if char:
+                        break
+                if char:
+                    break
+
+        if not char:
+            return None
+
+        color = COLORS[key_index] if key_index < len(COLORS) else GRAY
+
+        # Build char strokes with median data
+        char_strokes = []
+        ge = graphics.get(char)
+        if ge:
+            for i, path in enumerate(ge.strokes):
+                median = ge.medians[i] if i < len(ge.medians) else []
+                char_strokes.append({"path": path, "median": median})
+
+        # Check for existing override at this position
+        pos_override = overrides.get(char, {}).get(stem, {}).get(str(stem_pos))
+        # Also collect all overrides for this char+stem
+        all_overrides = overrides.get(char, {}).get(stem, {})
+
+        # Build stroke data for each radical candidate
+        radical_stroke_data: dict[str, list[dict]] = {}
+        for rad in ki.radicals:
+            rge = graphics.get(rad)
+            if rge:
+                rad_strokes = []
+                for ri, rpath in enumerate(rge.strokes):
+                    rmedian = rge.medians[ri] if ri < len(rge.medians) else []
+                    rad_strokes.append({"path": rpath, "median": rmedian})
+                radical_stroke_data[rad] = rad_strokes
+            else:
+                radical_stroke_data[rad] = []
+
+        return {
+            "key": key_letter.upper(),
+            "color": color,
+            "char": char,
+            "stem": stem,
+            "stem_position": stem_pos,
+            "key_index": key_index,
+            "zone": ki.zone,
+            "radical_candidates": ki.radicals,
+            "radical_stroke_data": radical_stroke_data,
+            "char_strokes": char_strokes,
+            "total_stroke_count": len(char_strokes),
+            "existing_override": pos_override,
+            "all_overrides": all_overrides or None,
+        }
+
+    # ---- Routes ----
+
+    @app.get(prefix + "/", response_class=HTMLResponse)
+    def viz_page(response: Response):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        return VIZ_HTML
+
+    @app.websocket(prefix + "/ws")
     async def ws_endpoint(websocket: WebSocket):
         await websocket.accept()
         tui_ws[0] = websocket
-        log.info("ws_connect", endpoint="/ws")
+        log.info("ws_connect", version=version, endpoint=prefix + "/ws")
         buffer = ""
         try:
             while True:
@@ -243,6 +446,7 @@ def create_app(
                             _graphics,
                             char_stems,
                             trie.overrides,
+                            keys=_keys,
                         )
                         committed_match_diagnostics = compute_match_diagnostics(
                             committed,
@@ -250,12 +454,14 @@ def create_app(
                             _hanzi,
                             char_stems,
                             trie.overrides,
+                            keys=_keys,
                         )
                         committed_stroke_annotations = compute_stroke_annotations(
                             committed,
                             _hanzi,
                             _graphics,
                             char_stems,
+                            keys=_keys,
                         )
                     except Exception:
                         log.exception("commit_error")
@@ -272,13 +478,13 @@ def create_app(
                             _hanzi,
                             highlighted_key=preview_key,
                             overrides=_overrides,
+                            keys=_keys,
+                            mnemonic_items=_mnemonics,
                         )
                         await _broadcast_to_viz(intermediate)
                     continue
                 elif msg.startswith("legend_highlight:"):
                     hl_body = msg[17:].strip()
-                    # Protocol: "legend_highlight:{key}:{index}" or
-                    # "legend_highlight:" (clear)
                     hl_key = None
                     hl_index = None
                     if hl_body:
@@ -297,23 +503,21 @@ def create_app(
                         key=hl_key,
                         index=hl_index,
                     )
-                    # Build detail and respond to TUI with radical stroke counts
                     detail = None
                     if (
                         hl_key
                         and hl_index is not None
-                        and last_viz_payload
-                        and last_viz_payload.get("characters")
+                        and last_viz_payload[0]
+                        and last_viz_payload[0].get("characters")
                     ):
                         detail = _build_legend_detail(
                             hl_key,
                             hl_index,
-                            last_viz_payload,
+                            last_viz_payload[0],
                             _graphics,
                             _hanzi,
                             _overrides,
                         )
-                    # Respond to TUI with radical stroke counts
                     tui_resp: dict = {}
                     if detail:
                         rsc: dict[str, int] = {}
@@ -322,13 +526,12 @@ def create_app(
                             rsc[rad] = len(strokes)
                         tui_resp["radical_stroke_counts"] = rsc
                     await websocket.send_json(tui_resp)
-                    # Re-broadcast committed view with highlight info
                     if (
                         viz_clients
-                        and last_viz_payload
-                        and last_viz_payload.get("characters")
+                        and last_viz_payload[0]
+                        and last_viz_payload[0].get("characters")
                     ):
-                        payload = dict(last_viz_payload)
+                        payload = dict(last_viz_payload[0])
                         if hl_key and hl_index is not None:
                             payload["legend_highlight"] = hl_key.upper()
                             payload["legend_highlight_index"] = hl_index
@@ -341,7 +544,6 @@ def create_app(
                         await _broadcast_to_viz(payload)
                     continue
                 elif msg.startswith("override_state:"):
-                    # TUI sends editing state for browser mirroring
                     try:
                         edit_state = json.loads(msg[15:])
                     except Exception:
@@ -349,10 +551,10 @@ def create_app(
                     ws_id = id(websocket)
                     if (
                         viz_clients
-                        and last_viz_payload
-                        and last_viz_payload.get("characters")
+                        and last_viz_payload[0]
+                        and last_viz_payload[0].get("characters")
                     ):
-                        payload = dict(last_viz_payload)
+                        payload = dict(last_viz_payload[0])
                         hl_entry = legend_highlight.get(ws_id)
                         if hl_entry:
                             hl_key, hl_index = hl_entry
@@ -374,11 +576,10 @@ def create_app(
                 elif msg.startswith("save_override:"):
                     try:
                         override = json.loads(msg[14:])
-                        _apply_override(override, _overrides, _hanzi)
-                        match_overrides.save(_overrides)
-                        # Update trie overrides too
+                        _apply_override(override, _overrides, _hanzi, keys=_keys)
+                        match_overrides.save(_overrides, version=version)
                         trie.overrides = _overrides
-                        log.info("save_override", override=override)
+                        log.info("save_override", version=version, override=override)
                         await websocket.send_json({"ok": True})
                     except Exception:
                         log.exception("save_override_error")
@@ -388,9 +589,9 @@ def create_app(
                     try:
                         data = json.loads(msg[15:])
                         _clear_override(data, _overrides)
-                        match_overrides.save(_overrides)
+                        match_overrides.save(_overrides, version=version)
                         trie.overrides = _overrides
-                        log.info("clear_override", data=data)
+                        log.info("clear_override", version=version, data=data)
                         await websocket.send_json({"ok": True})
                     except Exception:
                         log.exception("clear_override_error")
@@ -438,21 +639,23 @@ def create_app(
                         _graphics,
                         _hanzi,
                         overrides=_overrides,
+                        keys=_keys,
+                        mnemonic_items=_mnemonics,
                     )
                     await _broadcast_to_viz(intermediate)
         except WebSocketDisconnect:
             tui_ws[0] = None
-            log.info("ws_disconnect", endpoint="/ws")
+            log.info("ws_disconnect", version=version, endpoint=prefix + "/ws")
 
-    @app.websocket("/ws/viz")
+    @app.websocket(prefix + "/ws/viz")
     async def viz_ws_endpoint(websocket: WebSocket):
         await websocket.accept()
         viz_clients.append(websocket)
-        log.info("viz_connect", total_viz_clients=len(viz_clients))
+        log.info("viz_connect", version=version, total_viz_clients=len(viz_clients))
         try:
             # Replay last known state so reconnecting browsers are in sync
-            if last_viz_payload is not None:
-                await websocket.send_json(last_viz_payload)
+            if last_viz_payload[0] is not None:
+                await websocket.send_json(last_viz_payload[0])
             else:
                 # No TUI activity yet — show overview of all 25 keys
                 initial = build_intermediate_payload(
@@ -461,6 +664,8 @@ def create_app(
                     _graphics,
                     _hanzi,
                     overrides=_overrides,
+                    keys=_keys,
+                    mnemonic_items=_mnemonics,
                 )
                 await websocket.send_json(initial)
             while True:
@@ -468,10 +673,10 @@ def create_app(
                 if msg.startswith("save_override:"):
                     try:
                         override = json.loads(msg[14:])
-                        _apply_override(override, _overrides, _hanzi)
-                        match_overrides.save(_overrides)
+                        _apply_override(override, _overrides, _hanzi, keys=_keys)
+                        match_overrides.save(_overrides, version=version)
                         trie.overrides = _overrides
-                        log.info("viz_save_override", override=override)
+                        log.info("viz_save_override", version=version, override=override)
                         await websocket.send_json({"ok": True})
                     except Exception:
                         log.exception("viz_save_override_error")
@@ -480,9 +685,9 @@ def create_app(
                     try:
                         data = json.loads(msg[15:])
                         _clear_override(data, _overrides)
-                        match_overrides.save(_overrides)
+                        match_overrides.save(_overrides, version=version)
                         trie.overrides = _overrides
-                        log.info("viz_clear_override", data=data)
+                        log.info("viz_clear_override", version=version, data=data)
                         await websocket.send_json({"ok": True})
                     except Exception:
                         log.exception("viz_clear_override_error")
@@ -490,13 +695,14 @@ def create_app(
                 elif msg.startswith("navigate:"):
                     path = msg[9:]
                     if not path:
-                        # Root → show all 25 keys overview
                         payload = build_intermediate_payload(
                             trie.state(""),
                             _atlas,
                             _graphics,
                             _hanzi,
                             overrides=_overrides,
+                            keys=_keys,
+                            mnemonic_items=_mnemonics,
                         )
                         await _broadcast_to_viz(payload)
                         await _push_to_tui({
@@ -512,9 +718,8 @@ def create_app(
                             "type": "navigate",
                             "resolved": resolved,
                         })
-                    log.info("navigate_broadcast", path=path)
+                    log.info("navigate_broadcast", version=version, path=path)
                 elif len(msg) == 1 and msg.isalpha():
-                    # Browser keystroke — forward to TUI for processing
                     log.debug("viz_keystroke", key=msg)
                     await _push_to_tui({
                         "type": "keystroke",
@@ -541,165 +746,9 @@ def create_app(
         except WebSocketDisconnect:
             if websocket in viz_clients:
                 viz_clients.remove(websocket)
-            log.info("viz_disconnect", total_viz_clients=len(viz_clients))
+            log.info("viz_disconnect", version=version, total_viz_clients=len(viz_clients))
 
-    def _apply_override(override: dict, overrides: dict, hanzi: dict) -> None:
-        """Validate and merge a single override into the overrides dict."""
-        from triewubi.keys import KEYS
-
-        char = override["char"]
-        stem = override["stem"]
-        position = override["position"]
-        radical = override["radical"]
-        # Validate position is in range
-        if position < 0 or position >= len(stem):
-            raise ValueError(f"position {position} out of range for stem '{stem}'")
-        # Rule sentinels (e.g. __id_code__, __secondary_shape_filler__)
-        # mark the position as explained by a rule, not a radical match.
-        from triewubi.models import RULE_SENTINELS
-
-        if radical in RULE_SENTINELS:
-            entry: dict = {"radical": radical, "stroke_map": None}
-            overrides.setdefault(char, {}).setdefault(stem, {})[str(position)] = entry
-            return
-        # Validate radical is in the key's radical set
-        key_letter = stem[position]
-        ki = KEYS.get(key_letter)
-        if ki is None:
-            raise ValueError(f"unknown key '{key_letter}'")
-        if radical not in ki.radicals:
-            raise ValueError(
-                f"radical '{radical}' not in KEYS['{key_letter}'].radicals"
-            )
-        # Merge — new format includes optional stroke map
-        stroke_map = override.get("stroke_map")
-        entry = {"radical": radical, "stroke_map": stroke_map}
-        overrides.setdefault(char, {}).setdefault(stem, {})[str(position)] = entry
-
-    def _clear_override(data: dict, overrides: dict) -> None:
-        """Remove a single override position from the overrides dict."""
-        char = data["char"]
-        stem = data["stem"]
-        position = str(data["position"])
-        char_overrides = overrides.get(char, {})
-        stem_overrides = char_overrides.get(stem, {})
-        stem_overrides.pop(position, None)
-        # Clean up empty nesting
-        if not stem_overrides:
-            char_overrides.pop(stem, None)
-        if not char_overrides:
-            overrides.pop(char, None)
-
-    def _build_legend_detail(
-        key_letter: str,
-        key_index: int,
-        payload: dict,
-        graphics: dict[str, GraphicsEntry],
-        hanzi: dict[str, HanziEntry],
-        overrides: dict,
-    ) -> dict | None:
-        """Build detail panel data for a highlighted legend key."""
-        from triewubi.keys import KEYS
-        from triewubi.stroke_viz import keys_per_char
-
-        ki = KEYS.get(key_letter)
-        if not ki:
-            return None
-
-        # Validate the index against the legend
-        legend = payload.get("legend", [])
-        if key_index < 0 or key_index >= len(legend):
-            return None
-
-        # Use last_committed + last_char_stems to find the character and stem
-        # for this legend position.  The legend is built from stems, so walk
-        # the committed items' stems to map legend position → (char, stem, pos_in_stem).
-        char = ""
-        stem = ""
-        stem_pos = 0  # position of this key within the stem
-        pos = 0
-        for item in last_committed:
-            text = item.get("char", "")
-            item_stem = last_char_stems.get(text, "") if len(text) == 1 else ""
-            if len(text) == 1 and item_stem:
-                for sp, k in enumerate(item_stem):
-                    if pos == key_index:
-                        char = text
-                        stem = item_stem
-                        stem_pos = sp
-                        break
-                    pos += 1
-                if char:
-                    break
-            else:
-                # Phrase: each character contributes some keys
-                kpc = keys_per_char(text, len(item.get("code", "")))
-                code = item.get("code", "")
-                for ci, indices in enumerate(kpc):
-                    for ki_idx in indices:
-                        if pos == key_index:
-                            ch = text[ci] if ci < len(text) else ""
-                            char = ch
-                            stem = last_char_stems.get(ch, "")
-                            stem_pos = ki_idx
-                            break
-                        pos += 1
-                    if char:
-                        break
-                if char:
-                    break
-
-        if not char:
-            return None
-
-        color = COLORS[key_index] if key_index < len(COLORS) else GRAY
-
-        # Build char strokes with median data
-        char_strokes = []
-        ge = graphics.get(char)
-        if ge:
-            for i, path in enumerate(ge.strokes):
-                median = ge.medians[i] if i < len(ge.medians) else []
-                char_strokes.append({"path": path, "median": median})
-
-        # Check for existing override at this position
-        pos_override = overrides.get(char, {}).get(stem, {}).get(str(stem_pos))
-        # Also collect all overrides for this char+stem (for showing all
-        # already-assigned strokes across all positions)
-        all_overrides = overrides.get(char, {}).get(stem, {})
-
-        # Build stroke data for each radical candidate
-        radical_stroke_data: dict[str, list[dict]] = {}
-        for rad in ki.radicals:
-            rge = graphics.get(rad)
-            if rge:
-                rad_strokes = []
-                for ri, rpath in enumerate(rge.strokes):
-                    rmedian = rge.medians[ri] if ri < len(rge.medians) else []
-                    rad_strokes.append({"path": rpath, "median": rmedian})
-                radical_stroke_data[rad] = rad_strokes
-            else:
-                radical_stroke_data[rad] = []
-
-        return {
-            "key": key_letter.upper(),
-            "color": color,
-            "char": char,
-            "stem": stem,
-            "stem_position": stem_pos,
-            "key_index": key_index,
-            "zone": ki.zone,
-            "radical_candidates": ki.radicals,
-            "radical_stroke_data": radical_stroke_data,
-            "char_strokes": char_strokes,
-            "total_stroke_count": len(char_strokes),
-            "existing_override": pos_override,
-            "all_overrides": all_overrides or None,
-        }
-
-    @app.get("/{path:path}", response_class=HTMLResponse)
+    @app.get(prefix + "/{path:path}", response_class=HTMLResponse)
     def viz_page_with_path(path: str, response: Response):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         return VIZ_HTML
-
-    return app

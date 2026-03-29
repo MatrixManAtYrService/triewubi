@@ -5,6 +5,9 @@ This is the structural knowledge layer — it explains what each keystroke
 
 Version-specific radical tables live in wubi06.py, wubi86.py, wubi98.py.
 This module defaults to Wubi 06 and re-exports everything consumers need.
+
+All public functions accept an optional ``keys`` parameter to override the
+default Wubi 06 key table, enabling multi-version support.
 """
 
 from __future__ import annotations
@@ -17,9 +20,36 @@ from triewubi.keys.common import (
     build_keys,
 )
 from triewubi.keys.wubi06 import KEY_DATA, MNEMONIC_ITEMS
+from triewubi.keys.wubi06 import KEY_DATA as KEY_DATA_06
+from triewubi.keys.wubi06 import MNEMONIC_ITEMS as MNEMONIC_ITEMS_06
+from triewubi.keys import wubi86, wubi98
 
 # Default to Wubi 06
 KEYS: dict[str, KeyInfo] = build_keys(KEY_DATA)
+
+# ---------------------------------------------------------------------------
+# Version registry — all three Wubi versions
+# ---------------------------------------------------------------------------
+
+VERSIONS: dict[str, dict] = {
+    "86": {
+        "key_data": wubi86.KEY_DATA,
+        "keys": build_keys(wubi86.KEY_DATA),
+        "mnemonics": None,
+    },
+    "98": {
+        "key_data": wubi98.KEY_DATA,
+        "keys": build_keys(wubi98.KEY_DATA),
+        "mnemonics": None,
+    },
+    "06": {
+        "key_data": KEY_DATA_06,
+        "keys": build_keys(KEY_DATA_06),
+        "mnemonics": MNEMONIC_ITEMS_06,
+    },
+}
+
+VALID_VERSIONS = frozenset(VERSIONS)
 
 __all__ = [
     "KEYS",
@@ -28,6 +58,8 @@ __all__ = [
     "MNEMONIC_ITEMS",
     "MnemonicItem",
     "STRUCTURE_NAMES",
+    "VALID_VERSIONS",
+    "VERSIONS",
     "ZONE_NAMES",
     "build_keys",
     "describe_branch",
@@ -37,8 +69,12 @@ __all__ = [
 ]
 
 
-def key_info_dict(letter: str) -> dict | None:
-    k = KEYS.get(letter.lower())
+def key_info_dict(
+    letter: str,
+    keys: dict[str, KeyInfo] | None = None,
+) -> dict | None:
+    _keys = keys or KEYS
+    k = _keys.get(letter.lower())
     if k is None:
         return None
     zone_zh, zone_en = ZONE_NAMES[k.zone]
@@ -53,7 +89,10 @@ def key_info_dict(letter: str) -> dict | None:
     }
 
 
-def describe_input(prefix: str) -> dict:
+def describe_input(
+    prefix: str,
+    keys: dict[str, KeyInfo] | None = None,
+) -> dict:
     """Describe the structural meaning of each keystroke in a wubi prefix.
 
     Returns a narrative explaining what the user has expressed so far
@@ -62,17 +101,17 @@ def describe_input(prefix: str) -> dict:
     if not prefix:
         return {"keys": [], "narrative": []}
 
-    keys = []
+    result_keys = []
     for i, ch in enumerate(prefix):
-        info = key_info_dict(ch)
+        info = key_info_dict(ch, keys=keys)
         if info is None:
             continue
         info["position_in_code"] = i + 1
         info["role"] = _position_role(i, len(prefix))
-        keys.append(info)
+        result_keys.append(info)
 
-    narrative = _build_narrative(keys)
-    return {"keys": keys, "narrative": narrative}
+    narrative = _build_narrative(result_keys)
+    return {"keys": result_keys, "narrative": narrative}
 
 
 def _position_role(index: int, code_len: int) -> str:
@@ -112,6 +151,7 @@ def describe_input_for_char(
     char: str,
     hanzi: dict | None = None,
     overrides: dict | None = None,
+    keys: dict[str, KeyInfo] | None = None,
 ) -> dict:
     """Like describe_input, but narrows radicals to the matched ones.
 
@@ -119,13 +159,14 @@ def describe_input_for_char(
     each key's radical list to only those actually used by the character.
     Also detects identification code positions (识别码).
     """
-    result = describe_input(prefix)
+    _keys = keys or KEYS
+    result = describe_input(prefix, keys=_keys)
     if not hanzi or not char:
         return result
 
     from triewubi.radical_matching import identify_live_radicals
 
-    live = identify_live_radicals(char, prefix, hanzi, overrides)
+    live = identify_live_radicals(char, prefix, hanzi, overrides, keys=_keys)
     for key_dict in result["keys"]:
         letter = key_dict["letter"]
         if letter in live:
@@ -141,7 +182,10 @@ def describe_input_for_char(
         )
 
         components = _parse_top_components(he.decomposition)
-        n_effective = sum(_per_component_leaf_counts(components, hanzi, len(prefix)))
+        decomps = {
+            ch: hanzi[ch].decomposition for ch in hanzi if hanzi[ch].decomposition
+        }
+        n_effective = sum(_per_component_leaf_counts(components, decomps, len(prefix)))
         id_positions = _id_code_keys(prefix, n_effective)
         # Remove positions that have manual overrides (those are radicals, not id codes)
         if overrides:
@@ -168,10 +212,14 @@ def describe_input_for_char(
     return result
 
 
-def describe_branch(prefix: str, next_key: str) -> dict:
+def describe_branch(
+    prefix: str,
+    next_key: str,
+    keys: dict[str, KeyInfo] | None = None,
+) -> dict:
     """Describe what choosing a particular next key would mean structurally."""
     new_prefix = prefix + next_key
-    info = key_info_dict(next_key)
+    info = key_info_dict(next_key, keys=keys)
     if info is None:
         return {}
     pos = len(new_prefix) - 1

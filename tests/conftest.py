@@ -78,9 +78,23 @@ SERVER_PORT = 18765  # Use a non-default port to avoid conflicts
 @pytest.fixture(scope="session")
 def server(trie, hanzi, graphics) -> Generator[str, None, None]:
     """Start a triewubi server in a daemon thread, yield the base URL."""
-    from triewubi.server import create_app
+    from triewubi.keys import KEYS, MNEMONIC_ITEMS
+    from triewubi.parsers import match_overrides
+    from triewubi.server import VersionResources, create_app
 
-    app = create_app(trie, graphics=graphics, hanzi=hanzi)
+    versions = {
+        "06": VersionResources(
+            trie=trie,
+            graphics=graphics,
+            hanzi=hanzi,
+            overrides=match_overrides.load(version="06"),
+            atlas={},
+            keys=KEYS,
+            mnemonics=MNEMONIC_ITEMS,
+            version="06",
+        ),
+    }
+    app = create_app(versions)
     config = uvicorn.Config(app, host="127.0.0.1", port=SERVER_PORT, log_level="error")
     srv = uvicorn.Server(config)
 
@@ -110,7 +124,7 @@ def server(trie, hanzi, graphics) -> Generator[str, None, None]:
 @pytest.fixture
 def ws_url(server) -> str:
     """WebSocket URL for the test server."""
-    return f"ws://127.0.0.1:{SERVER_PORT}/ws"
+    return f"ws://127.0.0.1:{SERVER_PORT}/wubi/06/ws"
 
 
 @pytest.fixture

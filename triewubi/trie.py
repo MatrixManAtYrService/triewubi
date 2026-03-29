@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from triewubi.keys import describe_branch, describe_input
+from triewubi.keys import KEYS, KeyInfo, describe_branch, describe_input
 from triewubi.parsers.cedict import CedictEntry
 from triewubi.parsers.makemeahanzi import HanziEntry
 from triewubi.parsers.wb_spelling import SpellingEntry
@@ -77,12 +77,13 @@ class TrieNode:
 
 
 class WubiTrie:
-    def __init__(self) -> None:
+    def __init__(self, keys: dict[str, KeyInfo] | None = None) -> None:
         self.root = TrieNode()
         self.char_index: dict[str, TrieEntry] = {}
         self.phrase_index: dict[str, TrieEntry] = {}
         self.hanzi: dict[str, HanziEntry] = {}
         self.overrides: dict | None = None
+        self.keys: dict[str, KeyInfo] = keys or KEYS
 
     def insert(self, entry: TrieEntry) -> None:
         node = self.root
@@ -114,7 +115,7 @@ class WubiTrie:
         summary: dict[str, dict] = {}
         for key, child in sorted(node.children.items()):
             top = child.entries[:3]
-            branch_info = describe_branch(prefix, key)
+            branch_info = describe_branch(prefix, key, keys=self.keys)
             d: dict = {
                 "count": child.count_reachable(),
                 "top": [{"text": e.text, "weight": e.weight} for e in top],
@@ -166,7 +167,7 @@ class WubiTrie:
                         "etymology": d.get("etymology"),
                         "traditional": d.get("traditional"),
                         "sources": d.get("sources", {}),
-                        "input_meaning": describe_input(best_entry.code),
+                        "input_meaning": describe_input(best_entry.code, keys=self.keys),
                     }
                 )
                 i += best_len
@@ -181,10 +182,10 @@ class WubiTrie:
                         from triewubi.keys import describe_input_for_char
 
                         im = describe_input_for_char(
-                            code, ch, self.hanzi, self.overrides
+                            code, ch, self.hanzi, self.overrides, keys=self.keys
                         )
                     else:
-                        im = describe_input(code)
+                        im = describe_input(code, keys=self.keys)
                     result.append(
                         {
                             "char": ch,
@@ -206,7 +207,7 @@ class WubiTrie:
                             "code": "",
                             "stem": "",
                             "definition": "",
-                            "input_meaning": describe_input(""),
+                            "input_meaning": describe_input("", keys=self.keys),
                         }
                     )
                 i += 1
@@ -234,10 +235,11 @@ class WubiTrie:
                 from triewubi.keys import describe_input_for_char
 
                 im = describe_input_for_char(
-                    effective_code, entry.text, self.hanzi, self.overrides
+                    effective_code, entry.text, self.hanzi, self.overrides,
+                    keys=self.keys,
                 )
             else:
-                im = describe_input(effective_code)
+                im = describe_input(effective_code, keys=self.keys)
             if select_key and candidates and len(candidates) > 1:
                 idx = next(
                     (i for i, c in enumerate(candidates) if c.text == entry.text), 0
@@ -307,7 +309,7 @@ class WubiTrie:
         if node is None:
             return {
                 "input": prefix,
-                "input_meaning": describe_input(prefix),
+                "input_meaning": describe_input(prefix, keys=self.keys),
                 "matches": [],
                 "branches": {},
                 "total_reachable": 0,
@@ -324,14 +326,14 @@ class WubiTrie:
 
                 stem = entries[0].stem or prefix
                 input_meaning = describe_input_for_char(
-                    stem, text, self.hanzi, self.overrides
+                    stem, text, self.hanzi, self.overrides, keys=self.keys
                 )
             else:
                 # Phrase: narrow each character's assigned keys using per-char stems
                 from triewubi.radical_matching import identify_live_radicals
                 from triewubi.stroke_viz import keys_per_char
 
-                input_meaning = describe_input(prefix)
+                input_meaning = describe_input(prefix, keys=self.keys)
                 kpc = keys_per_char(text, len(prefix))
                 for char_idx, key_indices in enumerate(kpc):
                     if not key_indices:
@@ -342,7 +344,7 @@ class WubiTrie:
                     if not ch_stem:
                         continue
                     live = identify_live_radicals(
-                        ch, ch_stem, self.hanzi, self.overrides
+                        ch, ch_stem, self.hanzi, self.overrides, keys=self.keys
                     )
                     for ki in key_indices:
                         letter = prefix[ki]
@@ -351,7 +353,7 @@ class WubiTrie:
                                 live[letter]
                             )
         else:
-            input_meaning = describe_input(prefix)
+            input_meaning = describe_input(prefix, keys=self.keys)
 
         return {
             "input": prefix,
@@ -370,9 +372,10 @@ def build(
     *,
     compute_live_radicals: bool = True,
     overrides: dict | None = None,
+    keys: dict[str, KeyInfo] | None = None,
 ) -> WubiTrie:
     cedict = cedict or {}
-    trie = WubiTrie()
+    trie = WubiTrie(keys=keys)
     trie.hanzi = hanzi
     trie.overrides = overrides
     for we in wubi_entries:
@@ -406,6 +409,6 @@ def build(
     if compute_live_radicals:
         from triewubi.radical_matching import compute_trie_live_radicals
 
-        compute_trie_live_radicals(trie.root, hanzi, overrides)
+        compute_trie_live_radicals(trie.root, hanzi, overrides, keys=trie.keys)
 
     return trie

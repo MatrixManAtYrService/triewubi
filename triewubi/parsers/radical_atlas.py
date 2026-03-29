@@ -17,7 +17,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from triewubi.keys import KEYS
+from triewubi.keys import KEYS, KeyInfo
 from triewubi.parsers.makemeahanzi import GraphicsEntry, HanziEntry
 
 
@@ -177,18 +177,20 @@ def _select_best_donor(
 def build_atlas(
     hanzi: dict[str, HanziEntry],
     graphics: dict[str, GraphicsEntry],
+    keys: dict[str, KeyInfo] | None = None,
 ) -> list[RadicalAtlasEntry]:
     """Build the radical atlas from makemeahanzi data.
 
-    For each radical in keys.py:
+    For each radical in the given key table:
     1. Create a standalone form from graphics.txt (if the radical is a character)
     2. Find the best donor character and extract the radical's strokes
     """
+    _keys = keys or KEYS
     component_index = _build_component_index(hanzi, graphics)
     entries: list[RadicalAtlasEntry] = []
 
-    for key_letter in sorted(KEYS):
-        key_info = KEYS[key_letter]
+    for key_letter in sorted(_keys):
+        key_info = _keys[key_letter]
         for radical in key_info.radicals:
             entry = RadicalAtlasEntry(radical=radical, key=key_letter)
 

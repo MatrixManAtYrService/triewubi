@@ -1179,11 +1179,23 @@ let ws;
 let reconnectDelay = 500;
 const MAX_RECONNECT_DELAY = 5000;
 
+// Extract version prefix from URL: /wubi/06/foo → "/wubi/06"
+const _vpMatch = location.pathname.match(/^(\/wubi\/\d{2})\//);
+const _vPrefix = _vpMatch ? _vpMatch[1] : '';
+
+function _stripPrefix(pathname) {
+    const decoded = decodeURIComponent(pathname);
+    if (_vPrefix && decoded.startsWith(_vPrefix + '/')) {
+        return decoded.slice(_vPrefix.length + 1);
+    }
+    return decoded.slice(1);
+}
+
 function connect() {
-    ws = new WebSocket('ws://' + location.host + '/ws/viz');
+    ws = new WebSocket('ws://' + location.host + _vPrefix + '/ws/viz');
     ws.onopen = () => {
         reconnectDelay = 500;
-        const path = decodeURIComponent(location.pathname.slice(1));
+        const path = _stripPrefix(location.pathname);
         if (path) {
             ws.send('navigate:' + path);
         }
@@ -1215,14 +1227,14 @@ function connect() {
 }
 
 function updateUrl(path) {
-    const target = '/' + path;
+    const target = _vPrefix + '/' + path;
     if (decodeURIComponent(location.pathname) !== target) {
         history.replaceState(null, '', encodeURI(target));
     }
 }
 
 window.addEventListener('popstate', () => {
-    const path = decodeURIComponent(location.pathname.slice(1));
+    const path = _stripPrefix(location.pathname);
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send('navigate:' + path);
     }

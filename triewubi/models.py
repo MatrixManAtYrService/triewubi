@@ -11,7 +11,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
-from triewubi.keys import MNEMONIC_ITEMS
+from triewubi.keys import MNEMONIC_ITEMS, MnemonicItem
 
 
 class MatchRule(StrEnum):
@@ -137,6 +137,7 @@ class ScreenState(BaseModel):
     last_input_meaning: InputMeaning | None = None
     highlight_key: str | None = None
     highlight_index: int | None = None
+    mnemonic_items: dict[str, list[MnemonicItem]] | None = Field(default=None, exclude=True)
 
     @property
     def output(self) -> str:
@@ -263,7 +264,8 @@ class ScreenState(BaseModel):
             ki = b.key_info
             if ki:
                 lines.append(f"Preview: {self.highlight_key.upper()}  {ki.mnemonic}")
-                items = MNEMONIC_ITEMS.get(self.highlight_key, [])
+                _mnemonics = self.mnemonic_items if self.mnemonic_items is not None else MNEMONIC_ITEMS
+                items = _mnemonics.get(self.highlight_key, []) if _mnemonics else []
                 for item in items:
                     if item.position == "verse":
                         continue

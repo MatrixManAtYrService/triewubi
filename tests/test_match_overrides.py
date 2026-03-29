@@ -124,11 +124,24 @@ def test_save_creates_valid_json(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def _start_server(trie, hanzi, graphics, port):
+def _start_server(trie, hanzi, graphics, port, overrides=None):
     """Start a uvicorn server in a daemon thread, wait until healthy."""
-    from triewubi.server import create_app
+    from triewubi.keys import KEYS, MNEMONIC_ITEMS
+    from triewubi.server import VersionResources, create_app
 
-    app = create_app(trie, graphics=graphics, hanzi=hanzi)
+    versions = {
+        "06": VersionResources(
+            trie=trie,
+            graphics=graphics,
+            hanzi=hanzi,
+            overrides=overrides if overrides is not None else (trie.overrides or {}),
+            atlas={},
+            keys=KEYS,
+            mnemonics=MNEMONIC_ITEMS,
+            version="06",
+        ),
+    }
+    app = create_app(versions)
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
     srv = uvicorn.Server(config)
     thread = threading.Thread(target=srv.run, daemon=True)
@@ -188,19 +201,21 @@ def test_override_persists_across_server_restart(tmp_path, monkeypatch):
     4. Start a new server loading the same overrides file
     5. Commit the same character, check the legend narrows to the override
     """
-    # Use a temp overrides file
-    overrides_path = tmp_path / "match_overrides.json"
+    # Use a temp directory with version subdirs for overrides
+    overrides_dir = tmp_path / "06"
+    overrides_dir.mkdir()
+    overrides_path = overrides_dir / "match_overrides.json"
     overrides_path.write_text("{}", encoding="utf-8")
 
-    # Patch the default path so the server uses our temp file
-    monkeypatch.setattr(match_overrides, "MATCH_OVERRIDES_JSON", overrides_path)
+    # Patch _DATA so the server uses our temp directory
+    monkeypatch.setattr(match_overrides, "_DATA", tmp_path)
 
     # --- Server 1: save an override ---
     port1 = 18770
     trie1, hanzi1, graphics1 = _build_trie_with_overrides(overrides_path)
     srv1, base1 = _start_server(trie1, hanzi1, graphics1, port1)
 
-    ws_url1 = f"ws://127.0.0.1:{port1}/ws"
+    ws_url1 = f"ws://127.0.0.1:{port1}/wubi/06/ws"
     ws1 = ws_connect(ws_url1)
 
     # Commit 黄 (amwu)
@@ -247,12 +262,12 @@ def test_override_persists_across_server_restart(tmp_path, monkeypatch):
     srv2, base2 = _start_server(trie2, hanzi2, graphics2, port2)
 
     # Connect a viz client to see the legend
-    viz_url2 = f"ws://127.0.0.1:{port2}/ws/viz"
+    viz_url2 = f"ws://127.0.0.1:{port2}/wubi/06/ws/viz"
     viz_ws2 = ws_connect(viz_url2)
     initial = json.loads(viz_ws2.recv())  # consume initial state
 
     # Connect a regular client, commit 黄
-    ws2 = ws_connect(f"ws://127.0.0.1:{port2}/ws")
+    ws2 = ws_connect(f"ws://127.0.0.1:{port2}/wubi/06/ws")
     committed2 = [{"char": "黄", "code": "amwu", "stem": "amwu"}]
     ws2.send(f"commit:{json.dumps(committed2)}")
     json.loads(ws2.recv())
@@ -281,15 +296,17 @@ def test_override_persists_across_server_restart(tmp_path, monkeypatch):
 
 def test_save_override_validates_radical(tmp_path, monkeypatch):
     """save_override rejects a radical not in the key's radical set."""
-    overrides_path = tmp_path / "match_overrides.json"
+    overrides_dir = tmp_path / "06"
+    overrides_dir.mkdir()
+    overrides_path = overrides_dir / "match_overrides.json"
     overrides_path.write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(match_overrides, "MATCH_OVERRIDES_JSON", overrides_path)
+    monkeypatch.setattr(match_overrides, "_DATA", tmp_path)
 
     port = 18772
     trie, hanzi_data, graphics = _build_trie_with_overrides(overrides_path)
     srv, base = _start_server(trie, hanzi_data, graphics, port)
 
-    ws = ws_connect(f"ws://127.0.0.1:{port}/ws")
+    ws = ws_connect(f"ws://127.0.0.1:{port}/wubi/06/ws")
 
     # Try saving a radical that doesn't belong to key A
     bad_override = json.dumps(

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Toy JS</title></head>
+<body>
+<div id="app" data-render-seq="0">
+  <div id="status">idle</div>
+  <div id="buffer"></div>
+  <div id="committed"></div>
+  <div id="item-count">0</div>
+</div>
+<script>
+const state = { buffer: "", committed: [] };
+let renderSeq = 0;
+
+function render() {
+  renderSeq++;
+  const app = document.getElementById("app");
+  app.dataset.renderSeq = String(renderSeq);
+
+  let status = "idle";
+  if (state.buffer.length > 0) status = "composing";
+  else if (state.committed.length > 0) status = "committed";
+
+  document.getElementById("status").textContent = status;
+  document.getElementById("buffer").textContent = state.buffer;
+
+  const committedEl = document.getElementById("committed");
+  committedEl.innerHTML = "";
+  for (const item of state.committed) {
+    const span = document.createElement("span");
+    span.className = "item";
+    span.textContent = item;
+    committedEl.appendChild(span);
+  }
+
+  document.getElementById("item-count").textContent = String(state.committed.length);
+
+  const stateObj = {status, buffer: state.buffer, committed: state.committed.slice()};
+  console.log("[state]", stateObj);
+  (window._stateLog = window._stateLog || []).push(stateObj);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Backspace") {
+    e.preventDefault();
+    state.buffer = state.buffer.slice(0, -1);
+    render();
+  } else if (e.key === " ") {
+    e.preventDefault();
+    if (state.buffer.length > 0) {
+      state.committed.push(state.buffer);
+      state.buffer = "";
+    }
+    render();
+  } else if (e.key.length === 1 && e.key >= "a" && e.key <= "z") {
+    e.preventDefault();
+    state.buffer += e.key;
+    render();
+  }
+});
+</script>
+</body>
+</html>
