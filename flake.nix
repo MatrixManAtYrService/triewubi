@@ -42,6 +42,35 @@
           inherit system;
         };
 
+        haxe = pkgs.stdenv.mkDerivation rec {
+          pname = "haxe";
+          version = "4.3.7";
+
+          src = pkgs.fetchurl {
+            url = "https://github.com/HaxeFoundation/haxe/releases/download/${version}/haxe-${version}-osx.tar.gz";
+            hash = "sha256-HTVcsovCV4SzOszgI8rrKNUMyxTpUxNKYriJaXlH79w=";
+          };
+
+          sourceRoot = ".";
+          dontConfigure = true;
+          dontBuild = true;
+
+          installPhase = ''
+            mkdir -p $out/bin $out/lib/haxe
+            dir=$(ls -d haxe_*)
+            install -m755 $dir/haxe $out/bin/haxe
+            install -m755 $dir/haxelib $out/bin/haxelib
+            cp -r $dir/std $out/lib/haxe/
+          '';
+
+          postFixup = ''
+            wrapProgram $out/bin/haxe \
+              --set HAXE_STD_PATH "$out/lib/haxe/std"
+          '';
+
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+        };
+
         python = pkgs.python312;
         workspace = uv2nix.lib.workspace.loadWorkspace {
           workspaceRoot = ./.;
@@ -139,6 +168,7 @@
             pkgs.ty
             pkgs.nodejs
             pkgs.docker-compose
+            haxe
           ];
           env = {
             UV_NO_SYNC = "1";

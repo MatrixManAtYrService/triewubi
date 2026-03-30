@@ -1,0 +1,6 @@
+-cp haxe/src
+-main triewubi.Main
+--interp
+--macro macro.PythonEmitter.register()
+--macro include("triewubi")
+--dce no
