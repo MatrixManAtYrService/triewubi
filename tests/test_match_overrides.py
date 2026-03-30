@@ -166,18 +166,17 @@ def _build_trie_with_overrides(overrides_path):
     """Build a trie that loads overrides from a specific path."""
     from triewubi.parsers import makemeahanzi, source_selection, wb_spelling, wubi_dict
 
-    sources = Path(__file__).resolve().parent.parent.parent / "sources"
     data = Path(__file__).resolve().parent.parent / "triewubi" / "data"
 
-    wd_path = sources / "rime-wubi" / "tables" / "06" / "wubi.dict.yaml"
-    sp_path = sources / "rime-wubi" / "tables" / "06" / "wb_spelling.dict.yaml"
-    hz_path = sources / "makemeahanzi" / "dictionary.txt"
-    gr_path = sources / "makemeahanzi" / "graphics.txt"
+    wd_path = data / "06" / "wubi.dict.yaml"
+    sp_path = data / "06" / "wb_spelling.dict.yaml"
+    hz_path = data / "dictionary.jsonl"
+    gr_path = data / "graphics.jsonl.gz"
     ss_path = data / "source_selection.json"
 
     for p in (wd_path, sp_path, hz_path, gr_path, ss_path):
         if not p.exists():
-            pytest.skip(f"Source not found: {p}")
+            pytest.skip(f"Data not found: {p}")
 
     entries = wubi_dict.parse(wd_path)
     spelling = wb_spelling.parse(sp_path)

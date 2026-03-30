@@ -8,10 +8,10 @@ from triewubi.generated.ids import parse_top_components
 
 def split_strokes_to_keys(stroke_indices: list[int], keys: list[int]) -> dict:
     result = {}
-    _ = 0
-    while (_ < len(stroke_indices)):
-        si = stroke_indices[_]
-        _ += 1
+    _g = 0
+    while (_g < len(stroke_indices)):
+        si = stroke_indices[_g]
+        _g += 1
         result[si] = []
     n_strokes = len(stroke_indices)
     n_keys = len(keys)
@@ -62,25 +62,30 @@ def leaf_radical_count(comp_str: str, decompositions: dict | None, max_depth: in
     if (max_depth <= 0 or decompositions == None):
         return 1
     if (len(comp_str) == 1):
-        decomp = decompositions[comp_str] if (comp_str in decompositions) else ""
+        temp_maybe_string: str | None
+        if (comp_str in decompositions):
+            temp_maybe_string = decompositions[comp_str]
+        else:
+            temp_maybe_string = ""
+        decomp = temp_maybe_string
         if (len(decomp) > 0 and decomp != "？"):
             sub = parse_top_components(decomp)
             if (len(sub) > 1):
                 total = 0
-                _ = 0
-                while (_ < len(sub)):
-                    s = sub[_]
-                    _ += 1
+                _g = 0
+                while (_g < len(sub)):
+                    s = sub[_g]
+                    _g += 1
                     total += leaf_radical_count(s, decompositions, max_depth - 1)
                 return total
         return 1
     sub = parse_top_components(comp_str)
     if (len(sub) > 1):
         total = 0
-        _ = 0
-        while (_ < len(sub)):
-            s = sub[_]
-            _ += 1
+        _g = 0
+        while (_g < len(sub)):
+            s = sub[_g]
+            _g += 1
             total += leaf_radical_count(s, decompositions, max_depth - 1)
         return total
     return 1
@@ -89,16 +94,16 @@ def leaf_radical_count(comp_str: str, decompositions: dict | None, max_depth: in
 
 def per_component_leaf_counts(components: list[str], decompositions: dict | None, stem_len: int) -> list[int]:
     counts = []
-    _ = 0
-    while (_ < len(components)):
-        c = components[_]
-        _ += 1
+    _g = 0
+    while (_g < len(components)):
+        c = components[_g]
+        _g += 1
         counts.append(leaf_radical_count(c, decompositions, 3))
     total = 0
-    _ = 0
-    while (_ < len(counts)):
-        ct = counts[_]
-        _ += 1
+    _g = 0
+    while (_g < len(counts)):
+        ct = counts[_g]
+        _g += 1
         total += ct
     if (total > stem_len):
         counts = []
@@ -126,14 +131,14 @@ def assign_strokes_to_keys(matches: list[list[int] | None], key_indices: list[in
             i += 1
         return result
     top_components = {}
-    _ = 0
-    while (_ < len(matches)):
-        m = matches[_]
-        _ += 1
+    _g = 0
+    while (_g < len(matches)):
+        m = matches[_g]
+        _g += 1
         if (m != None and len(m) > 0):
             top_components[m[0]] = True
     has_any = False
-    for _ in top_components:
+    for _2 in top_components:
         has_any = True
         break
     if (not has_any):
@@ -144,14 +149,19 @@ def assign_strokes_to_keys(matches: list[list[int] | None], key_indices: list[in
             i += 1
         stroke_key_map = split_strokes_to_keys(all_strokes, key_indices)
         result = []
-        i = 0
-        while (i < num_strokes):
-            result.append(stroke_key_map[i] if (i in stroke_key_map) else None)
-            i += 1
+        i2 = 0
+        while (i2 < num_strokes):
+            temp_maybe_array: list[int] | None
+            if (i2 in stroke_key_map):
+                temp_maybe_array = stroke_key_map[i2]
+            else:
+                temp_maybe_array = None
+            result.append(temp_maybe_array)
+            i2 += 1
         return result
     sorted_components = []
-    for k in top_components:
-        sorted_components.append(k)
+    for k2 in top_components:
+        sorted_components.append(k2)
     sorted_components.sort(key=functools.cmp_to_key(_compare_ints))
     n_comp = len(sorted_components)
     comp_names = []
@@ -167,10 +177,10 @@ def assign_strokes_to_keys(matches: list[list[int] | None], key_indices: list[in
             leaf_counts.append(1)
             i += 1
     total_leaves = 0
-    _ = 0
-    while (_ < len(leaf_counts)):
-        lc = leaf_counts[_]
-        _ += 1
+    _g = 0
+    while (_g < len(leaf_counts)):
+        lc = leaf_counts[_g]
+        _g += 1
         total_leaves += lc
     id_positions = id_code_keys(stem, total_leaves)
     radical_keys = []
@@ -191,20 +201,27 @@ def assign_strokes_to_keys(matches: list[list[int] | None], key_indices: list[in
             nk = int(max(1, int(leaf_counts[i] * num_radical_keys / total_leaves)))
             nk = int(min(nk, num_radical_keys - key_cursor - (n_comp - 1 - i)))
             nk = int(max(1, nk))
-            comp_keys[comp_idx] = radical_keys[key_cursor:key_cursor + nk]
+            value = radical_keys[key_cursor:key_cursor + nk]
+            comp_keys[comp_idx] = value
             key_cursor += nk
         else:
-            comp_keys[comp_idx] = radical_keys[key_cursor:]
+            value = radical_keys[key_cursor:]
+            comp_keys[comp_idx] = value
         i += 1
     comp_strokes = {}
-    _ = 0
-    while (_ < len(sorted_components)):
-        c = sorted_components[_]
-        _ += 1
+    _g = 0
+    while (_g < len(sorted_components)):
+        c = sorted_components[_g]
+        _g += 1
         comp_strokes[c] = []
     si = 0
     while (si < num_strokes):
-        match_ = matches[si] if (si < len(matches)) else None
+        temp_maybe_array1: list[int] | None
+        if (si < len(matches)):
+            temp_maybe_array1 = matches[si]
+        else:
+            temp_maybe_array1 = None
+        match_ = temp_maybe_array1
         if (match_ != None and len(match_) > 0):
             comp_idx = match_[0]
             if (comp_idx in comp_strokes):
@@ -217,7 +234,12 @@ def assign_strokes_to_keys(matches: list[list[int] | None], key_indices: list[in
         ks = comp_keys[comp_idx]
         strokes = comp_strokes[comp_idx]
         if (len(ks) <= 1 or len(strokes) == 0):
-            key = ks[0] if (len(ks) > 0) else key_indices[len(key_indices) - 1]
+            temp_number: int
+            if (len(ks) > 0):
+                temp_number = ks[0]
+            else:
+                temp_number = key_indices[len(key_indices) - 1]
+            key = temp_number
             si2 = 0
             while (si2 < len(strokes)):
                 stroke_key_map[strokes[si2]] = [key]
@@ -225,8 +247,8 @@ def assign_strokes_to_keys(matches: list[list[int] | None], key_indices: list[in
         else:
             sub_groups = subdivide_component(comp_idx, strokes, matches, len(ks))
             sub_keys = []
-            for sk in sub_groups:
-                sub_keys.append(sk)
+            for sk2 in sub_groups:
+                sub_keys.append(sk2)
             sub_keys.sort(key=functools.cmp_to_key(_compare_tuple_keys))
             if (len(sub_keys) >= len(ks)):
                 gi = 0
@@ -248,10 +270,15 @@ def assign_strokes_to_keys(matches: list[list[int] | None], key_indices: list[in
                     si3 += 1
         ci += 1
     result = []
-    i = 0
-    while (i < num_strokes):
-        result.append(stroke_key_map[i] if (i in stroke_key_map) else None)
-        i += 1
+    i2 = 0
+    while (i2 < num_strokes):
+        temp_maybe_array2: list[int] | None
+        if (i2 in stroke_key_map):
+            temp_maybe_array2 = stroke_key_map[i2]
+        else:
+            temp_maybe_array2 = None
+        result.append(temp_maybe_array2)
+        i2 += 1
     return result
 
 
@@ -262,11 +289,16 @@ def subdivide_component(comp_idx: int, strokes: list[int], matches: list[list[in
     max_depth = 5
     while (depth <= max_depth):
         groups = {}
-        _ = 0
-        while (_ < len(strokes)):
-            si = strokes[_]
-            _ += 1
-            m = matches[si] if (si < len(matches)) else None
+        _g = 0
+        while (_g < len(strokes)):
+            si = strokes[_g]
+            _g += 1
+            temp_maybe_array: list[int] | None
+            if (si < len(matches)):
+                temp_maybe_array = matches[si]
+            else:
+                temp_maybe_array = None
+            m = temp_maybe_array
             key: str
             if (m != None and len(m) >= depth):
                 key = _serialize_tuple(m, depth)
@@ -279,7 +311,7 @@ def subdivide_component(comp_idx: int, strokes: list[int], matches: list[list[in
             groups[key].append(si)
         best = groups
         count = 0
-        for _ in groups:
+        for _2 in groups:
             count += 1
         if (count >= n_keys):
             break
@@ -354,29 +386,38 @@ def expand_active_by_component(assignments: list[list[int] | None], matches: lis
     while (i < len(assignments)):
         a = assignments[i]
         if (a != None):
-            _ = 0
-            while (_ < len(a)):
-                ki = a[_]
-                _ += 1
+            _g = 0
+            while (_g < len(a)):
+                ki = a[_g]
+                _g += 1
                 if (not ki in pos_to_comp):
-                    m = matches[i] if (i < len(matches)) else None
+                    temp_maybe_array: list[int] | None
+                    if (i < len(matches)):
+                        temp_maybe_array = matches[i]
+                    else:
+                        temp_maybe_array = None
+                    m = temp_maybe_array
                     if (m != None and len(m) > 0):
                         pos_to_comp[ki] = m[0]
                     else:
-                        pos_to_comp[ki] = None
+                        value = None
+                        pos_to_comp[ki] = value
         i += 1
     comp_to_color = {}
-    for pos in pos_to_color:
-        if (pos in pos_to_comp):
-            comp = pos_to_comp[pos]
+    for pos2 in pos_to_color:
+        if (pos2 in pos_to_comp):
+            comp = pos_to_comp[pos2]
             if (comp != None and not comp in comp_to_color):
-                comp_to_color[comp] = pos_to_color[pos]
+                value = pos_to_color[pos2]
+                comp_to_color[comp] = value
     expanded = {}
-    for pos in pos_to_color:
-        expanded[pos] = pos_to_color[pos]
-    for pos in pos_to_comp:
-        if (not pos in expanded):
-            comp = pos_to_comp[pos]
+    for pos2 in pos_to_color:
+        value = pos_to_color[pos2]
+        expanded[pos2] = value
+    for pos2 in pos_to_comp:
+        if (not pos2 in expanded):
+            comp = pos_to_comp[pos2]
             if (comp != None and comp in comp_to_color):
-                expanded[pos] = comp_to_color[comp]
+                value = comp_to_color[comp]
+                expanded[pos2] = value
     return expanded

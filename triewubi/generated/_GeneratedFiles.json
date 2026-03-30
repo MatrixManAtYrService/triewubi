@@ -1,0 +1,12 @@
+{
+	"filesGenerated": [
+		"ids.py",
+		"radical_match.py",
+		"stroke_assign.py",
+		"phrase_keys.py",
+		"stroke_classify.py"
+	],
+	"id": 2,
+	"wasCached": false,
+	"version": 1
+}

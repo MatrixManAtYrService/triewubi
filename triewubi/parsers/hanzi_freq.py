@@ -28,6 +28,8 @@ def parse(path: Path | None = None) -> dict[str, int]:
     if path is None:
         path = HANZI_DB_CSV
     result: dict[str, int] = {}
+    if not path.exists():
+        return result
     with open(path, encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:

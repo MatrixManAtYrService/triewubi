@@ -176,6 +176,7 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
     last_viz_payload: list[dict | None] = [None]
     last_committed: list[list[dict]] = [[]]
     last_char_stems: list[dict[str, str]] = [{}]
+    tui_buffer: list[str] = [""]  # mutable container for TUI input buffer
     legend_highlight: dict[int, tuple[str, int]] = {}  # ws id → (key, index)
 
     async def _broadcast_to_viz(payload: dict) -> None:
@@ -416,7 +417,7 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
         await websocket.accept()
         tui_ws[0] = websocket
         log.info("ws_connect", version=version, endpoint=prefix + "/ws")
-        buffer = ""
+        tui_buffer[0] = ""
         try:
             while True:
                 msg = await websocket.receive_text()
@@ -424,13 +425,13 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
                 committed_match_diagnostics = None
                 committed_stroke_annotations = None
                 if msg == "backspace":
-                    buffer = buffer[:-1]
-                    log.debug("ws_msg", type="backspace", buffer=buffer)
+                    tui_buffer[0] = tui_buffer[0][:-1]
+                    log.debug("ws_msg", type="backspace", buffer=tui_buffer[0])
                 elif msg == "reset":
-                    buffer = ""
+                    tui_buffer[0] = ""
                     log.debug("ws_msg", type="reset")
                 elif msg.startswith("commit:"):
-                    buffer = ""
+                    tui_buffer[0] = ""
                     try:
                         committed = json.loads(msg[7:])
                         log.info(
@@ -467,10 +468,10 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
                         log.exception("commit_error")
                 elif msg.startswith("preview:"):
                     preview_key = msg[8:].strip().lower() or None
-                    log.debug("ws_msg", type="preview", key=preview_key, buffer=buffer)
+                    log.debug("ws_msg", type="preview", key=preview_key, buffer=tui_buffer[0])
                     # Broadcast intermediate state with highlight to viz clients
                     if viz_clients:
-                        response = trie.state(buffer)
+                        response = trie.state(tui_buffer[0])
                         intermediate = build_intermediate_payload(
                             response,
                             _atlas,
@@ -610,12 +611,12 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
                     await websocket.send_json({"resolved": resolved})
                     continue
                 elif len(msg) == 1 and msg.isalpha():
-                    buffer += msg.lower()
-                    log.debug("ws_msg", type="key", key=msg, buffer=buffer)
+                    tui_buffer[0] += msg.lower()
+                    log.debug("ws_msg", type="key", key=msg, buffer=tui_buffer[0])
                 else:
                     log.debug("ws_msg", type="unknown", msg=msg)
                     continue
-                response = trie.state(buffer)
+                response = trie.state(tui_buffer[0])
                 _inject_provenance(
                     response.get("matches", []), _graphics, _overrides
                 )
@@ -695,6 +696,8 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
                 elif msg.startswith("navigate:"):
                     path = msg[9:]
                     if not path:
+                        # Empty path → reset to root
+                        tui_buffer[0] = ""
                         payload = build_intermediate_payload(
                             trie.state(""),
                             _atlas,
@@ -708,16 +711,62 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
                         await _push_to_tui({
                             "type": "navigate",
                             "resolved": [],
+                            "code": "",
+                            "trie_state": None,
                         })
                     else:
-                        resolved = trie.resolve(path)
-                        char_stems = _build_char_stems(resolved)
-                        await _broadcast_viz(resolved, char_stems)
-                        _inject_provenance(resolved, _graphics, _overrides)
-                        await _push_to_tui({
-                            "type": "navigate",
-                            "resolved": resolved,
-                        })
+                        # If path is a pure wubi prefix (a-y) with branches
+                        # remaining, show intermediate state instead of
+                        # auto-committing to a character.
+                        is_wubi_prefix = (
+                            path.isascii()
+                            and path.isalpha()
+                            and all("a" <= c <= "y" for c in path.lower())
+                        )
+                        node = trie.lookup(path.lower()) if is_wubi_prefix else None
+                        if node is not None and node.children:
+                            # Intermediate navigate — set buffer and push
+                            # trie state directly (no individual keystrokes)
+                            code = path.lower()
+                            tui_buffer[0] = code
+                            trie_response = trie.state(code)
+                            _inject_provenance(
+                                trie_response.get("matches", []),
+                                _graphics,
+                                _overrides,
+                            )
+                            payload = build_intermediate_payload(
+                                trie_response,
+                                _atlas,
+                                _graphics,
+                                _hanzi,
+                                overrides=_overrides,
+                                keys=_keys,
+                                mnemonic_items=_mnemonics,
+                            )
+                            await _broadcast_to_viz(payload)
+                            await _push_to_tui({
+                                "type": "navigate",
+                                "resolved": [],
+                                "code": code,
+                                "trie_state": trie_response,
+                            })
+                        else:
+                            # Committed navigate — clear buffer
+                            tui_buffer[0] = ""
+                            resolved = trie.resolve(path)
+                            char_stems = _build_char_stems(resolved)
+                            try:
+                                await _broadcast_viz(resolved, char_stems)
+                            except Exception:
+                                log.exception("navigate_broadcast_viz_error")
+                            _inject_provenance(resolved, _graphics, _overrides)
+                            await _push_to_tui({
+                                "type": "navigate",
+                                "resolved": resolved,
+                                "code": "",
+                                "trie_state": None,
+                            })
                     log.info("navigate_broadcast", version=version, path=path)
                 elif len(msg) == 1 and msg.isalpha():
                     log.debug("viz_keystroke", key=msg)

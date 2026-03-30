@@ -1557,18 +1557,58 @@ def radical_coverage(
             typer.echo("  " + "".join(unmatched_chars[i : i + 40]))
 
 
+_TYPE_PRIORITY = {
+    "more-popular-variant": 0,
+    "component": 1,
+    "phonetic": 2,
+    "semantic": 3,
+    "etymology": 4,
+    "in-phrase": 5,
+    "component-of": 6,
+    "homophone": 7,
+    "less-popular-variant": 8,
+}
+
+
 @app.command()
 def build_related(
     spelling_dict: Path = typer.Option(
         DATA / "06" / "wb_spelling.dict.yaml",
         help="Path to the wb_spelling pseudo-dictionary",
     ),
+    hanzi_dict: Path = typer.Option(
+        DATA / "dictionary.jsonl",
+        help="Path to dictionary.jsonl (makemeahanzi)",
+    ),
+    wubi_dict: Path = typer.Option(
+        DATA / "06" / "wubi.dict.yaml",
+        help="Path to wubi.dict.yaml",
+    ),
 ) -> None:
-    """Build related.json — homophones and variant relationships between characters."""
+    """Build related.json — homophones, variants, and structural relationships."""
+    from triewubi import build_graph
     from triewubi.build_recommendations import build
 
-    typer.echo("Building character relationships ...")
-    related = build(spelling_path=spelling_dict)
+    typer.echo("Building homophone/variant relationships ...")
+    rec_related = build(spelling_path=spelling_dict)
+
+    typer.echo("Building structural graph relationships ...")
+    graph_related = build_graph.build(
+        hanzi_path=hanzi_dict,
+        wubi_path=wubi_dict,
+        spelling_path=spelling_dict,
+    )
+
+    # Merge: structural first, then homophones/variants
+    all_chars = set(rec_related) | set(graph_related)
+    related: dict[str, list[dict]] = {}
+    for char in sorted(all_chars):
+        merged = graph_related.get(char, []) + rec_related.get(char, [])
+        merged.sort(
+            key=lambda r: (_TYPE_PRIORITY.get(r["type"], 9), r.get("pop", 999_999))
+        )
+        if merged:
+            related[char] = merged
 
     from collections import Counter
 

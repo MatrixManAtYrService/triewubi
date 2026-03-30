@@ -361,6 +361,7 @@ def test_color_indices_ming_in_phrase(hanzi):
     he = hanzi.get("命")
     assert he is not None
     matches = he.matches
+    decomps = {ch: he_.decomposition for ch, he_ in hanzi.items() if he_.decomposition}
     colors = stroke_color_indices_for_char(
         matches,
         num_strokes=len(matches),
@@ -368,7 +369,7 @@ def test_color_indices_ming_in_phrase(hanzi):
         active_stem_positions=[0, 1],
         active_color_indices=[3, 4],
         stem="wgkb",
-        hanzi=hanzi,
+        decompositions=decomps,
         decomposition=he.decomposition,
     )
     non_zero = {c for c in colors if c != 0}
@@ -394,13 +395,14 @@ def test_recursive_decomposition_shi(hanzi):
     old = _assign_strokes_to_keys(matches, list(range(4)), len(matches), stem="aayi")
     assert _primary(old) == [0, 1, 1, 1, 0, 0]  # only 2 distinct keys used
 
-    # New behavior (with hanzi): 工 splits across keys A, Y, I
+    # New behavior (with decompositions): 工 splits across keys A, Y, I
+    decomps = {ch: he_.decomposition for ch, he_ in hanzi.items() if he_.decomposition}
     new = _assign_strokes_to_keys(
         matches,
         list(range(4)),
         len(matches),
         stem="aayi",
-        hanzi=hanzi,
+        decompositions=decomps,
         decomposition=he.decomposition,
     )
     primary = _primary(new)

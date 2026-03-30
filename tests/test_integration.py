@@ -105,11 +105,123 @@ def test_commit_broadcasts_to_viz(server, ws_url):
     viz_ws.close()
 
 
+# ---------------------------------------------------------------------------
+# Tests: browser navigate replaces TUI state
+# ---------------------------------------------------------------------------
+
+
+def test_navigate_intermediate_replaces_state(server, ws_url):
+    """Browser navigating to intermediate code replaces TUI state entirely.
+
+    After TUI commits a char, navigating to an intermediate code should
+    clear committed state and set the code — not append to existing state.
+    Next keystroke should append to the navigated code, not stale buffer.
+    """
+    viz_url = ws_url.replace("/ws", "/ws/viz")
+    viz_ws = ws_connect(viz_url)
+    json.loads(viz_ws.recv())  # consume initial state
+
+    tui_ws = ws_connect(ws_url)
+
+    # TUI commits a character (东, code "ai")
+    committed = [{"char": "东", "code": "ai", "stem": "ai"}]
+    tui_ws.send(f"commit:{json.dumps(committed)}")
+    json.loads(tui_ws.recv())  # consume commit response
+    json.loads(viz_ws.recv())  # consume viz broadcast
+
+    # Browser navigates to intermediate code "ab"
+    viz_ws.send("navigate:ab")
+    # TUI should receive a navigate push with code="ab" and trie_state
+    nav_msg = json.loads(tui_ws.recv())
+    assert nav_msg["type"] == "navigate"
+    assert nav_msg["code"] == "ab"
+    assert nav_msg["resolved"] == []
+    assert nav_msg["trie_state"] is not None
+    assert nav_msg["trie_state"]["input"] == "ab"
+
+    # Next keystroke from TUI should append to "ab" → "abc"
+    tui_ws.send("c")
+    resp = json.loads(tui_ws.recv())
+    assert resp["input"] == "abc"
+
+    tui_ws.close()
+    viz_ws.close()
+
+
+def test_navigate_committed_clears_buffer(server, ws_url):
+    """Browser navigating to a committed char clears the server buffer.
+
+    After the TUI has intermediate code, navigating to a committed char
+    should clear the server buffer so the next keystroke starts fresh.
+    """
+    viz_url = ws_url.replace("/ws", "/ws/viz")
+    viz_ws = ws_connect(viz_url)
+    json.loads(viz_ws.recv())  # consume initial state
+
+    tui_ws = ws_connect(ws_url)
+
+    # TUI types "ab" to get intermediate state
+    tui_ws.send("a")
+    json.loads(tui_ws.recv())
+    json.loads(viz_ws.recv())  # consume viz intermediate broadcast
+    tui_ws.send("b")
+    json.loads(tui_ws.recv())
+    json.loads(viz_ws.recv())  # consume viz intermediate broadcast
+
+    # Browser navigates to committed character 是
+    viz_ws.send("navigate:是")
+    # TUI receives navigate with resolved char and empty code
+    nav_msg = json.loads(tui_ws.recv())
+    json.loads(viz_ws.recv())  # consume viz broadcast for committed
+    assert nav_msg["type"] == "navigate"
+    assert len(nav_msg["resolved"]) >= 1
+    assert nav_msg["resolved"][0]["char"] == "是"
+    assert nav_msg["code"] == ""
+    assert nav_msg["trie_state"] is None
+
+    # Next keystroke from TUI should start fresh — "a", not "aba"
+    tui_ws.send("a")
+    resp = json.loads(tui_ws.recv())
+    assert resp["input"] == "a"
+
+    tui_ws.close()
+    viz_ws.close()
+
+
+def test_navigate_empty_resets_to_root(server, ws_url):
+    """Navigating to empty path resets both TUI and server to root."""
+    viz_url = ws_url.replace("/ws", "/ws/viz")
+    viz_ws = ws_connect(viz_url)
+    json.loads(viz_ws.recv())  # consume initial state
+
+    tui_ws = ws_connect(ws_url)
+
+    # TUI types some keys
+    tui_ws.send("a")
+    json.loads(tui_ws.recv())
+    json.loads(viz_ws.recv())
+
+    # Browser navigates to empty path
+    viz_ws.send("navigate:")
+    # TUI receives navigate with empty resolved, empty code
+    nav_msg = json.loads(tui_ws.recv())
+    assert nav_msg["type"] == "navigate"
+    assert nav_msg["resolved"] == []
+    assert nav_msg["code"] == ""
+    assert nav_msg["trie_state"] is None
+
+    # Next keystroke starts fresh from root
+    tui_ws.send("a")
+    resp = json.loads(tui_ws.recv())
+    assert resp["input"] == "a"
+
+    tui_ws.close()
+    viz_ws.close()
 def test_commit_missing_graphics_warns(server, ws_url, capture_structlog):
     """Committing a character without graphics data should log a warning."""
     client_ws = ws_connect(ws_url)
-    # 枂 (seg2) has no graphics data in makemeahanzi
-    committed = [{"char": "枂", "code": "seg", "stem": "seg"}]
+    # Use a fabricated character that will never have graphics data
+    committed = [{"char": "\U0001f600", "code": "seg", "stem": "seg"}]
     client_ws.send(f"commit:{json.dumps(committed)}")
     json.loads(client_ws.recv())
     client_ws.close()
@@ -117,7 +229,7 @@ def test_commit_missing_graphics_warns(server, ws_url, capture_structlog):
     warnings = [r for r in capture_structlog if r.get("event") == "no_graphics_data"]
     # Warning fires from build_viz_payload and compute_match_diagnostics
     assert len(warnings) >= 1
-    assert all(w["char"] == "枂" for w in warnings)
+    assert all(w["char"] == "\U0001f600" for w in warnings)
 
 
 def test_commit_missing_graphics_empty_viz(server, ws_url):
@@ -127,7 +239,8 @@ def test_commit_missing_graphics_empty_viz(server, ws_url):
     json.loads(viz_ws.recv())  # consume initial empty state
 
     client_ws = ws_connect(ws_url)
-    committed = [{"char": "枂", "code": "seg", "stem": "seg"}]
+    # Use a fabricated character that will never have graphics data
+    committed = [{"char": "\U0001f600", "code": "seg", "stem": "seg"}]
     client_ws.send(f"commit:{json.dumps(committed)}")
     json.loads(client_ws.recv())
 

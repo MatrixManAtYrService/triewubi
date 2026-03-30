@@ -26,8 +26,14 @@ def parse_ids_subtree(chars: list[str], start: int) -> tuple:
     if (start >= len(chars)):
         return ("", start)
     ch = chars[start]
-    if (ch in _IDS_ARITY):
-        arity = _IDS_ARITY[ch]
+    temp_bool: bool
+    this1 = _IDS_ARITY
+    temp_bool = ch in this1
+    if (temp_bool):
+        temp_maybe_number: int | None
+        this1 = _IDS_ARITY
+        temp_maybe_number = this1[ch]
+        arity = temp_maybe_number
         pos = start + 1
         children = []
         i = 0
@@ -37,10 +43,10 @@ def parse_ids_subtree(chars: list[str], start: int) -> tuple:
             pos = sub[1]
             i += 1
         joined = ""
-        _ = 0
-        while (_ < len(children)):
-            c = children[_]
-            _ += 1
+        _g = 0
+        while (_g < len(children)):
+            c = children[_g]
+            _g += 1
             joined += c
         return (ch + joined, pos)
     return (ch, start + 1)
@@ -51,9 +57,15 @@ def parse_top_components(decomposition: str) -> list[str]:
     if (len(decomposition) == 0):
         return []
     chars = split_chars(decomposition)
-    if (not chars[0] in _IDS_ARITY):
+    temp_bool: bool
+    this1 = _IDS_ARITY
+    temp_bool = chars[0] in this1
+    if (not temp_bool):
         return [decomposition]
-    arity = _IDS_ARITY[chars[0]]
+    temp_maybe_number: int | None
+    this1 = _IDS_ARITY
+    temp_maybe_number = this1[chars[0]]
+    arity = temp_maybe_number
     pos = 1
     components = []
     i = 0

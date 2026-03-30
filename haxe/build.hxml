@@ -1,6 +1,9 @@
 -cp haxe/src
+-cp ../reflaxe/src
 -main triewubi.Main
---interp
---macro macro.PythonEmitter.register()
+--no-output
+--macro reflaxe.ReflectCompiler.Start()
+--macro pycompiler.CompilerInit.Start()
 --macro include("triewubi")
+-D python-output=triewubi/generated
 --dce no

@@ -65,7 +65,7 @@ was achieved by refactoring two key interfaces:
    instead of HanziEntry/KeyInfo/overrides objects. The old function is
    now a thin wrapper that resolves objects into these simple types.
 
-## Compilation strategy: Haxe → JS + custom macro → Python
+## Compilation strategy: Haxe → Python via Reflaxe
 
 ### Haxe's standard Python target is unusable
 
@@ -75,90 +75,74 @@ produces a single monolithic `.py` file with Haxe runtime bootstrap,
 and is Tier 2 with minimal active development. Not viable for code
 that will be committed alongside hand-maintained Python.
 
-### Haxe → JS (Tier 1, standard)
+### Haxe → Python via Reflaxe
+
+The Python compiler uses [Reflaxe](https://github.com/jdonaldson/reflaxe),
+a framework for building custom Haxe targets. `PythonCompiler` extends
+`DirectToStringCompiler` and walks the typed AST to emit clean Python
+source files — one per class, snake_case filenames, with type annotations.
+
+Reflaxe's expression preprocessors handle Python edge cases:
+
+| Preprocessor | What it does |
+|---|---|
+| `SanitizeEverythingIsExpression` | Converts blocks-as-values to temp vars (Python can't use if/switch as expressions) |
+| `convertIncrementAndDecrementOperators` | Rewrites `++`/`--` to `x = x + 1` (Python lacks these) |
+| `PreventRepeatVariables` | Renames shadowed variables (Python has function-level scope) |
+| `RemoveSingleExpressionBlocks` | Unwraps unnecessary block nesting |
+
+The compiler itself (`PythonCompiler.compileExpressionImpl`) contains
+~600 lines of Haxe→Python translation covering all 44 stdlib method
+translations (Math, Std, Array, String, Map, StringTools), type
+mappings (Int→int, Map→dict, etc.), iterator pattern detection, cross-
+module import tracking, and anonymous struct → tuple conversion.
+
+**Caveat:** Haxe inlines `StringTools.fastCodeAt` to an internal
+`.cca()` method in the typed AST. The compiler handles this explicitly,
+translating it to `ord(s[i])`.
+
+### Haxe → JS (planned)
 
 The JS target is Tier 1 and produces clean output. The `genes` library
 (v0.4.14) generates split ES6 modules with TypeScript declarations.
-This is the straightforward path for the GitHub Pages viewer.
-
-### Haxe → Python via custom `onGenerate` macro
-
-A custom macro emits clean Python source files during the normal JS
-build, bypassing the broken standard Python target. Prior art:
-
-- **hxtsdgen** uses `Context.onGenerate` to walk all compiled types
-  and write `.d.ts` files. It emits type signatures only (no bodies).
-- **genes** uses `Compiler.setCustomJSGenerator()` to replace the JS
-  emitter. It produces split ES6 modules with TypeScript declarations.
-- **Reflaxe** is a framework for building custom Haxe targets. It
-  provides a `DirectToStringCompiler` base class with AST normalization.
-
-Our macro uses `onGenerate` (not `onAfterGenerate` — it receives
-`Array<Type>` directly as an argument, whereas `onAfterGenerate`
-receives nothing). Multiple `onGenerate` callbacks stack, and since
-`genes` uses the separate `setCustomJSGenerator` hook, there is no
-conflict — both coexist in one `.hxml` build.
-
-The macro calls `ClassField.expr()` on each static method to get the
-fully-typed AST (`TypedExpr`), then walks the 26-node `TypedExprDef`
-enum to emit Python. For our case this is simpler than Pydantic model
-generation because we're emitting **plain typed functions**:
-
-```python
-# What the macro needs to emit — just functions with type annotations
-def assign_strokes_to_keys(
-    matches: list[list[int] | None],
-    key_indices: list[int],
-    num_strokes: int,
-    *,
-    stem: str = "",
-    decompositions: dict[str, str] | None = None,
-    decomposition: str = "",
-) -> list[list[int] | None]:
-    ...
-```
-
-No `BaseModel`, no `Field()`, no `model_config` — just `def`, type
-hints, and function bodies. Haxe's expression language (if/else, for,
-while, variable binding, method calls, array/map access) maps almost
-1:1 to Python.
-
-**Two implementation paths for the macro itself:**
-
-- **Raw `onGenerate`** (~300-500 lines of macro code): register via
-  `--macro`, walk types, write a recursive `emitExpr`. Sufficient for
-  our scale (~460 lines of pure static functions, no class hierarchies).
-- **Reflaxe framework**: provides `DirectToStringCompiler` with AST
-  normalization options. `normalizeEIE` converts Haxe's
-  "everything-is-an-expression" patterns to statement form (needed
-  because Python can't use `if`/`switch` as expressions).
-  `convertUnopIncrement` rewrites `++`/`--` to `x = x + 1` (Python
-  lacks these). Adds a framework dependency but handles real edge
-  cases. The `reflaxe.GDScript` target is the closest reference
-  since GDScript shares Python's indentation and statement semantics.
-
-Detailed implementation guidance for the macro (TypedExpr node
-catalog, type mapping table, iterator desugaring, pitfalls) is in
-separate research notes.
+This is the path for the planned GitHub Pages viewer. Both targets
+will share the Reflaxe framework plumbing.
 
 ### Build setup
 
 ```
 haxe/
   src/
-    Ids.hx
-    StrokeClassify.hx
-    StrokeAssign.hx
-    PhraseKeys.hx
-    RadicalMatch.hx
-    macro/
-      PythonEmitter.hx    — onGenerate macro
-  build.hxml              — JS target (genes) + macro invocation
+    triewubi/
+      Main.hx               — entry point (empty, required by compiler)
+      Ids.hx
+      StrokeClassify.hx
+      StrokeAssign.hx
+      PhraseKeys.hx
+      RadicalMatch.hx
+    pycompiler/
+      CompilerInit.hx       — Reflaxe registration + preprocessor config
+      PythonCompiler.hx     — DirectToStringCompiler for Python output
+  build.hxml                — Reflaxe build (--no-output + macro registration)
 ```
+
+`build.hxml` key lines:
+```
+-cp haxe/src
+-cp ../reflaxe/src
+--no-output
+--macro reflaxe.ReflectCompiler.Start()
+--macro pycompiler.CompilerInit.Start()
+-D python-output=triewubi/generated
+```
+
+Reflaxe source lives at `../reflaxe/` (sibling directory).
+
+Build: `haxe haxe/build.hxml`
 
 Output:
 - `triewubi/generated/*.py` — committed, used by Python server/TUI
-- `web/js/*.js` — for GitHub Pages viewer
+- `triewubi/generated/__init__.py` — not managed by Reflaxe, kept manually
 
 ### JSON Schema bridge (for future type sharing)
 
@@ -170,17 +154,12 @@ Not needed now, but a viable pipeline for the data layer.
 
 ## Current state
 
-The Python interface refactoring is complete:
-- Core algorithms operate on simple types (strings, lists, dicts)
-- `match_radicals()` extracted as a pure function
-- `_assign_strokes_to_keys` and leaf-counting functions take
-  `decompositions: dict[str, str]` instead of HanziEntry dicts
+Haxe → Python compilation is working end-to-end:
+- Five algorithm modules implemented in Haxe
+- Reflaxe-based `PythonCompiler` generates typed Python output
+- All 69 non-skipped tests pass against the generated code
+- Generated files committed at `triewubi/generated/`
 
 Next steps:
-1. Set up Haxe project structure and build tooling
-2. Implement the five algorithm modules in Haxe
-3. Build the `PythonEmitter` macro (AST → Python source)
-4. Compile: JS output for viewer, Python output for `triewubi/generated/`
-5. Swap Python imports to use generated code
-6. Run full test suite to verify parity
-7. Build GitHub Pages viewer using the JS output
+1. Build JS target using genes for the GitHub Pages viewer
+2. Set up dual-target build (Python + JS from single Haxe source)

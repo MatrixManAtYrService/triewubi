@@ -8,13 +8,15 @@ def match_radicals(char: str, stem: str, decomposition: str, decompositions: dic
     if (len(stem) == 0):
         return {}
     result = {}
-    for pos in override_radicals:
-        radical = override_radicals[pos]
-        if (pos < len(stem)):
-            key = stem[pos]
+    for pos2 in override_radicals:
+        radical = override_radicals[pos2]
+        if (pos2 < len(stem)):
+            key = stem[pos2]
             if (not key in result):
-                result[key] = {}
-            result[key][radical] = True
+                value = {}
+                result[key] = value
+            this1 = result[key]
+            this1[radical] = True
     if (len(stem) >= 4):
         all_same = True
         first = stem[0]
@@ -26,7 +28,12 @@ def match_radicals(char: str, stem: str, decomposition: str, decompositions: dic
             i += 1
         if (all_same):
             key = stem[0]
-            kr = key_radicals[key] if (key in key_radicals) else {}
+            temp_maybe_map: dict[str, bool] | None
+            if (key in key_radicals):
+                temp_maybe_map = key_radicals[key]
+            else:
+                temp_maybe_map = {}
+            kr = temp_maybe_map
             if (char in kr):
                 s = {}
                 s[char] = True
@@ -36,11 +43,18 @@ def match_radicals(char: str, stem: str, decomposition: str, decompositions: dic
         i = 0
         while (i < len(stem)):
             key = stem[i]
-            kr = key_radicals[key] if (key in key_radicals) else {}
+            temp_maybe_map1: dict[str, bool] | None
+            if (key in key_radicals):
+                temp_maybe_map1 = key_radicals[key]
+            else:
+                temp_maybe_map1 = {}
+            kr = temp_maybe_map1
             if (char in kr):
                 if (not key in result):
-                    result[key] = {}
-                result[key][char] = True
+                    value = {}
+                    result[key] = value
+                this1 = result[key]
+                this1[char] = True
             i += 1
         return result
     components = parse_top_components(decomposition)
@@ -52,11 +66,18 @@ def match_radicals(char: str, stem: str, decomposition: str, decompositions: dic
             break
         comp = components[i]
         key = stem[i]
-        kr = key_radicals[key] if (key in key_radicals) else {}
+        temp_maybe_map2: dict[str, bool] | None
+        if (key in key_radicals):
+            temp_maybe_map2 = key_radicals[key]
+        else:
+            temp_maybe_map2 = {}
+        kr = temp_maybe_map2
         if (comp in kr):
             if (not key in result):
-                result[key] = {}
-            result[key][comp] = True
+                value = {}
+                result[key] = value
+            this1 = result[key]
+            this1[comp] = True
             i += 1
             continue
         sub_components: list[str]
@@ -65,17 +86,24 @@ def match_radicals(char: str, stem: str, decomposition: str, decompositions: dic
         else:
             sub_components = []
         if (len(sub_components) == 0):
-            comp_decomp = decompositions[comp] if (comp in decompositions) else ""
+            temp_maybe_string: str | None
+            if (comp in decompositions):
+                temp_maybe_string = decompositions[comp]
+            else:
+                temp_maybe_string = ""
+            comp_decomp = temp_maybe_string
             if (len(comp_decomp) > 0):
                 sub_components = parse_top_components(comp_decomp)
-        _ = 0
-        while (_ < len(sub_components)):
-            sub = sub_components[_]
-            _ += 1
+        _g = 0
+        while (_g < len(sub_components)):
+            sub = sub_components[_g]
+            _g += 1
             if (sub in kr):
                 if (not key in result):
-                    result[key] = {}
-                result[key][sub] = True
+                    value = {}
+                    result[key] = value
+                this1 = result[key]
+                this1[sub] = True
                 break
         i += 1
     return result

@@ -2,8 +2,8 @@
 
 ## What this is
 
-A Wubi 06 input method trie browser for learning. Two processes plus
-an optional browser companion:
+A Wubi input method trie browser for learning. Supports Wubi 86, 98,
+and 06 (default). Two processes plus an optional browser companion:
 
 - **`triewubi`** — Primary entry point. Starts the server in the background,
   then connects the TUI client. Accepts positional init arg and client flags
@@ -62,6 +62,9 @@ triewubi/
                   arrows cycle it. In intermediate view → sends preview:{key}.
                   In committed view → sends legend_highlight:{key} and shows
                   radical candidates in the candidates pane.
+                  Version switching: Ctrl+W then 1=86, 2=98, 3=06. Closes
+                  the current WebSocket, reconnects to the new version's
+                  endpoint, and re-resolves any committed characters.
   stroke_viz.py   Stroke coloring logic. Maps wubi keystrokes → decomposition
                   components → stroke colors. Classifies stroke types from
                   median data. Pure functions, no I/O.
@@ -132,6 +135,13 @@ ScreenState is used for all three exit serializations (buffer, screen text, JSON
   `{char, stem, position, radical}`. Validates, merges into live overrides,
   persists to `match_overrides.json`, and updates the trie.
 - `resolve:{text}`: resolve hanzi/code string to characters
+
+### TUI hotkeys (client-side only, no server messages)
+
+- `Ctrl+W` then `1`/`2`/`3`: switch Wubi version (86/98/06). Closes the
+  current WebSocket, updates the URL to `/wubi/{version}/ws`, reconnects,
+  and re-resolves committed characters via `resolve:`. Any other key or
+  `Escape` after `Ctrl+W` cancels the switch.
 
 ### Server → TUI (pushed)
 

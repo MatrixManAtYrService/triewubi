@@ -19,13 +19,12 @@ from triewubi.parsers import (
 )
 from triewubi.trie import WubiTrie, build
 
-SOURCES = Path(__file__).resolve().parent.parent.parent / "sources"
 DATA = Path(__file__).resolve().parent.parent / "triewubi" / "data"
 
-WUBI_DICT = SOURCES / "rime-wubi" / "tables" / "06" / "wubi.dict.yaml"
-SPELLING_DICT = SOURCES / "rime-wubi" / "tables" / "06" / "wb_spelling.dict.yaml"
-HANZI_DICT = SOURCES / "makemeahanzi" / "dictionary.txt"
-GRAPHICS_DICT = SOURCES / "makemeahanzi" / "graphics.txt"
+WUBI_DICT = DATA / "06" / "wubi.dict.yaml"
+SPELLING_DICT = DATA / "06" / "wb_spelling.dict.yaml"
+HANZI_DICT = DATA / "dictionary.jsonl"
+GRAPHICS_DICT = DATA / "graphics.jsonl.gz"
 SOURCE_SELECTION = DATA / "source_selection.json"
 
 

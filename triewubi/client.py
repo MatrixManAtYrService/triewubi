@@ -375,6 +375,19 @@ def render_related(s: ScreenState, goto_mode: bool = False) -> str:
             tag = "[bold green]▸ common[/]"
         elif rtype == "less-popular-variant":
             tag = "[dim]◂ rare[/]"
+        elif rtype == "component":
+            tag = "[magenta]⊃ part[/]"
+        elif rtype == "component-of":
+            tag = "[dim magenta]⊂ used in[/]"
+        elif rtype == "phonetic":
+            tag = "[blue]♪ sound[/]"
+        elif rtype == "semantic":
+            tag = "[green]≡ meaning[/]"
+        elif rtype == "etymology":
+            tag = "[green]≡ etymology[/]"
+        elif rtype == "in-phrase":
+            defn = r.get("definition", "")
+            tag = f"[yellow]» phrase[/]" + (f" [dim]{defn}[/]" if defn else "")
         else:
             tag = f"[cyan]{pinyin}[/]"
 
@@ -473,6 +486,9 @@ class WubinspectApp(App):
         Binding("ctrl+b", "open_viz", "", priority=True),
     ]
 
+    # Version switching: Ctrl+W then 1/2/3
+    _VERSION_MAP = {"1": "86", "2": "98", "3": "06"}
+
     def __init__(
         self, url: str = "ws://127.0.0.1:8686/ws", init: str | None = None
     ) -> None:
@@ -484,6 +500,10 @@ class WubinspectApp(App):
         self.exit_mode = ExitMode.BUFFER
         self._ws = None
         self._init = init
+        # Extract current version from URL (e.g. /wubi/06/ws → "06")
+        m = re.search(r"/wubi/(\d+)/", url)
+        self._current_version: str = m.group(1) if m else "06"
+        self._version_mode: bool = False  # True after Ctrl+W, waiting for digit
         # Override editing state
         self._override_mode: str = ""  # "", "radical", "rule", "strokes"
         self._override_radical: str | None = None
@@ -504,7 +524,7 @@ class WubinspectApp(App):
 
     def on_mount(self) -> None:
         self.title = "triewubi"
-        self.sub_title = "Wubi 06 trie browser"
+        self.sub_title = f"Wubi {self._current_version} trie browser"
         # Set viz URL as the ctrl+b binding description so it shows in the footer
         bindings = self._bindings.key_to_bindings.get("ctrl+b", [])
         for i, b in enumerate(bindings):
@@ -545,37 +565,55 @@ class WubinspectApp(App):
             pending = list(self._deferred_pushes)
             self._deferred_pushes.clear()
             for msg in pending:
-                self._handle_server_push(msg)
+                try:
+                    self._handle_server_push(msg)
+                except Exception:
+                    log.exception("deferred_push_error")
         # Check for new messages on the wire
         while True:
             try:
                 raw = self._ws.recv(timeout=0)
-                msg = json.loads(raw)
-                if "type" in msg:
-                    self._handle_server_push(msg)
             except TimeoutError:
                 break
             except Exception:
                 break
+            try:
+                msg = json.loads(raw)
+                if "type" in msg:
+                    self._handle_server_push(msg)
+            except Exception:
+                log.exception("drain_push_error")
 
     def _handle_server_push(self, msg: dict) -> None:
         """Handle a server-pushed message (navigate or keystroke from browser)."""
         msg_type = msg.get("type")
         if msg_type == "navigate":
             resolved = msg.get("resolved", [])
-            self._apply_navigation(resolved)
+            code = msg.get("code", "")
+            trie_state = msg.get("trie_state")
+            self._apply_navigation(resolved, code=code, trie_state=trie_state)
         elif msg_type == "keystroke":
             key = msg.get("key", "")
             self._apply_remote_keystroke(key)
 
-    def _apply_navigation(self, resolved: list[dict]) -> None:
-        """Apply a browser-initiated navigation."""
+    def _apply_navigation(
+        self,
+        resolved: list[dict],
+        code: str = "",
+        trie_state: dict | None = None,
+    ) -> None:
+        """Apply a browser-initiated navigation.
+
+        The server has already set its buffer, so we just update local
+        state — no _send() call needed.
+        """
         self._clear_highlight()
         self._exit_override_mode()
         self.screen_state.committed.clear()
         self.screen_state.code = ""
         self.screen_state.last_input_meaning = None
         self.screen_state.trie = TrieState()
+        # Build committed chars from resolved items
         for item in resolved:
             ch = item["char"]
             self.screen_state.committed.append(
@@ -596,6 +634,11 @@ class WubinspectApp(App):
             im = item.get("input_meaning")
             if im:
                 self.screen_state.last_input_meaning = InputMeaning.model_validate(im)
+        # Apply intermediate code and trie state if provided
+        if code:
+            self.screen_state.code = code
+        if trie_state is not None:
+            self.screen_state.trie = TrieState.model_validate(trie_state)
         self._refresh_display()
 
     def _apply_remote_keystroke(self, key: str) -> None:
@@ -1164,9 +1207,68 @@ class WubinspectApp(App):
         self._exit_override_mode()
         self._resend_after_override()
 
+    def _switch_version(self, new_version: str) -> None:
+        """Switch to a different Wubi version, preserving committed chars."""
+        if new_version == self._current_version:
+            return
+        # Save committed chars text for re-resolution against new version
+        chars_text = "".join(c.char for c in self.screen_state.committed)
+        # Close old WebSocket
+        if self._ws:
+            self._ws.close()
+            self._ws = None
+        # Update URL and version
+        self.url = self.url.replace(
+            f"/wubi/{self._current_version}/", f"/wubi/{new_version}/"
+        )
+        self._current_version = new_version
+        self._viz_url = self.url.replace("ws://", "http://").split("/ws")[0]
+        # Clear transient state
+        self._override_mode = ""
+        self._override_radical = None
+        self._override_stroke_map = []
+        self._override_active_row = 0
+        self._override_pending_digit = ""
+        self._goto_mode = False
+        self.screen_state = ScreenState()
+        # If there were committed chars, re-resolve them against the new version
+        if chars_text:
+            self._init = chars_text
+        # Reconnect
+        self._connect()
+        # Update UI
+        self.sub_title = f"Wubi {new_version} trie browser"
+        bindings = self._bindings.key_to_bindings.get("ctrl+b", [])
+        for i, b in enumerate(bindings):
+            if b.action == "open_viz":
+                bindings[i] = Binding(
+                    b.key, b.action, self._viz_url, priority=b.priority, show=True
+                )
+                break
+
     def on_key(self, event) -> None:
         key = event.key
         log.debug("on_key", key=key, code=self.screen_state.code)
+
+        # Version switching mode: waiting for digit after Ctrl+W
+        if self._version_mode:
+            self._version_mode = False
+            if key in self._VERSION_MAP:
+                self._switch_version(self._VERSION_MAP[key])
+            # Any key (including escape) exits version mode
+            self._refresh_display()
+            event.prevent_default()
+            return
+
+        # Ctrl+W: enter version switching mode
+        if key == "ctrl+w":
+            self._version_mode = True
+            self.query_one("#candidates", CandidateList).update(
+                "[bold]Switch version:[/]  1=86  2=98  3=06"
+                f"\n\n[dim]Current: Wubi {self._current_version}[/]"
+            )
+            event.prevent_default()
+            return
 
         # Override editing mode intercepts all keys
         if self._override_mode:

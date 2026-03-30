@@ -23,8 +23,18 @@ def keys_per_char(text: str, num_keys: int) -> list[list[int]]:
             j += 1
         return [first, second]
     elif (n == 3):
-        c0 = [0] if (num_keys > 0) else []
-        c1 = [1] if (num_keys > 1) else []
+        temp_array: list[int]
+        if (num_keys > 0):
+            temp_array = [0]
+        else:
+            temp_array = []
+        c0 = temp_array
+        temp_array1: list[int]
+        if (num_keys > 1):
+            temp_array1 = [1]
+        else:
+            temp_array1 = []
+        c1 = temp_array1
         c2 = []
         i = 2
         while (i < num_keys):
@@ -36,13 +46,33 @@ def keys_per_char(text: str, num_keys: int) -> list[list[int]]:
         ci = 0
         while (ci < n):
             if (ci == 0):
-                result.append([0] if (num_keys > 0) else [])
+                temp_array2: list[int]
+                if (num_keys > 0):
+                    temp_array2 = [0]
+                else:
+                    temp_array2 = []
+                result.append(temp_array2)
             elif (ci == 1):
-                result.append([1] if (num_keys > 1) else [])
+                temp_array3: list[int]
+                if (num_keys > 1):
+                    temp_array3 = [1]
+                else:
+                    temp_array3 = []
+                result.append(temp_array3)
             elif (ci == 2):
-                result.append([2] if (num_keys > 2) else [])
+                temp_array4: list[int]
+                if (num_keys > 2):
+                    temp_array4 = [2]
+                else:
+                    temp_array4 = []
+                result.append(temp_array4)
             elif (ci == n - 1):
-                result.append([3] if (num_keys > 3) else [])
+                temp_array5: list[int]
+                if (num_keys > 3):
+                    temp_array5 = [3]
+                else:
+                    temp_array5 = []
+                result.append(temp_array5)
             else:
                 result.append([])
             ci += 1
