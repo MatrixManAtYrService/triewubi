@@ -50,6 +50,7 @@ class VersionResources:
     atlas: dict[str, list[RadicalForm]]
     keys: dict[str, KeyInfo]
     mnemonics: dict[str, list[MnemonicItem]] | None
+    definition_overrides: dict | None = None
     version: str = "06"
 
 
@@ -152,7 +153,7 @@ def create_app(
         return RedirectResponse(f"/wubi/{default_version}/")
 
     # Global state shared across all version closures
-    _global_tui: dict = {"ws": None, "version": None}
+    _global_tui: dict = {"ws": None, "version": None, "epoch": 0}
     _all_viz_clients: dict[str, list] = {}
 
     for ver, res in versions.items():
@@ -169,6 +170,7 @@ def _mount_version(
     _all_viz_clients: dict[str, list],
 ) -> None:
     """Mount all routes for a single Wubi version under /wubi/{version}/."""
+    from triewubi.parsers import definition_overrides as _defov_mod
     from triewubi.parsers import match_overrides
 
     trie = res.trie
@@ -176,6 +178,8 @@ def _mount_version(
     _hanzi = res.hanzi
     _atlas = res.atlas
     _overrides = res.overrides
+    _def_overrides: dict = res.definition_overrides or _defov_mod.load()
+    trie.definition_overrides = _def_overrides
     _keys = res.keys
     _mnemonics = res.mnemonics
     prefix = f"/wubi/{version}"
@@ -191,6 +195,7 @@ def _mount_version(
     legend_highlight: dict[int, tuple[str, int]] = {}  # ws id → (key, index)
 
     async def _broadcast_to_viz(payload: dict) -> None:
+        payload["epoch"] = _global_tui.get("epoch", 0)
         last_viz_payload[0] = payload
         dead: list[WebSocket] = []
         for ws in viz_clients:
@@ -249,6 +254,12 @@ def _mount_version(
             entry = trie.char_index.get(ch)
             if entry:
                 d = entry.to_dict()
+                if _def_overrides:
+                    from triewubi.parsers.definition_overrides import (
+                        apply_to_entry_dict,
+                    )
+
+                    apply_to_entry_dict(d, ch, _def_overrides)
                 ch_viz["definition"] = d.get("definition", "")
                 ch_viz["pinyin"] = d.get("pinyin", [])
                 ch_viz["etymology_text"] = d.get("etymology_text", "")
@@ -261,6 +272,12 @@ def _mount_version(
                 phrase_entry = trie.phrase_index.get(text)
                 if phrase_entry:
                     pd = phrase_entry.to_dict()
+                    if _def_overrides:
+                        from triewubi.parsers.definition_overrides import (
+                            apply_to_entry_dict,
+                        )
+
+                        apply_to_entry_dict(pd, text, _def_overrides)
                     if pd.get("definition") or pd.get("pinyin"):
                         payload["phrase"] = {
                             "text": text,
@@ -445,11 +462,13 @@ def _mount_version(
                     dead.append(ws)
             for ws in dead:
                 old_viz.remove(ws)
+        _global_tui["epoch"] = _global_tui.get("epoch", 0) + 1
         log.info("ws_connect", version=version, endpoint=prefix + "/ws")
         tui_buffer[0] = ""
         try:
             while True:
                 msg = await websocket.receive_text()
+                _global_tui["epoch"] = _global_tui.get("epoch", 0) + 1
                 committed_stroke_colors = None
                 committed_match_diagnostics = None
                 committed_stroke_annotations = None
@@ -627,6 +646,78 @@ def _mount_version(
                         log.exception("clear_override_error")
                         await websocket.send_json({"error": "invalid clear_override"})
                     continue
+                elif msg.startswith("save_definition:"):
+                    try:
+                        data = json.loads(msg[16:])
+                        _def_overrides["replace"][data["text"]] = data["definition"]
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("save_definition", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("save_definition_error")
+                        await websocket.send_json({"error": "invalid save_definition"})
+                    continue
+                elif msg.startswith("clear_definition:"):
+                    try:
+                        data = json.loads(msg[17:])
+                        _def_overrides["replace"].pop(data["text"], None)
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("clear_definition", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("clear_definition_error")
+                        await websocket.send_json({"error": "invalid clear_definition"})
+                    continue
+                elif msg.startswith("deprecate_definition:"):
+                    try:
+                        data = json.loads(msg[21:])
+                        _def_overrides["deprecate"][data["text"]] = data["source"]
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("deprecate_definition", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("deprecate_definition_error")
+                        await websocket.send_json({"error": "invalid deprecate_definition"})
+                    continue
+                elif msg.startswith("clear_deprecation:"):
+                    try:
+                        data = json.loads(msg[18:])
+                        _def_overrides["deprecate"].pop(data["text"], None)
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("clear_deprecation", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("clear_deprecation_error")
+                        await websocket.send_json({"error": "invalid clear_deprecation"})
+                    continue
+                elif msg.startswith("save_etymology:"):
+                    try:
+                        data = json.loads(msg[15:])
+                        _def_overrides["etymology_replace"][data["text"]] = data["etymology"]
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("save_etymology", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("save_etymology_error")
+                        await websocket.send_json({"error": "invalid save_etymology"})
+                    continue
+                elif msg.startswith("clear_etymology:"):
+                    try:
+                        data = json.loads(msg[16:])
+                        _def_overrides["etymology_replace"].pop(data["text"], None)
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("clear_etymology", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("clear_etymology_error")
+                        await websocket.send_json({"error": "invalid clear_etymology"})
+                    continue
                 elif msg.startswith("resolve:"):
                     text = msg[8:]
                     resolved = trie.resolve(text)
@@ -677,7 +768,8 @@ def _mount_version(
             tui_ws[0] = None
             if _global_tui.get("version") == version:
                 _global_tui["ws"] = None
-                _global_tui["version"] = None
+                # Keep _global_tui["version"] so the next connect can
+                # detect a version switch and notify viz clients.
             log.info("ws_disconnect", version=version, endpoint=prefix + "/ws")
 
     @app.websocket(prefix + "/ws/viz")
@@ -686,9 +778,13 @@ def _mount_version(
         viz_clients.append(websocket)
         log.info("viz_connect", version=version, total_viz_clients=len(viz_clients))
         try:
-            # Replay last known state so reconnecting browsers are in sync
+            # Replay last known state so reconnecting browsers are in sync.
+            # Always include the current epoch so the browser has a fresh
+            # timestamp for any subsequent navigate messages.
+            cur_epoch = _global_tui.get("epoch", 0)
             if last_viz_payload[0] is not None:
-                await websocket.send_json(last_viz_payload[0])
+                replay = {**last_viz_payload[0], "epoch": cur_epoch}
+                await websocket.send_json(replay)
             else:
                 # No TUI activity yet — show overview of all 25 keys
                 initial = build_intermediate_payload(
@@ -700,6 +796,7 @@ def _mount_version(
                     keys=_keys,
                     mnemonic_items=_mnemonics,
                 )
+                initial["epoch"] = cur_epoch
                 await websocket.send_json(initial)
             while True:
                 msg = await websocket.receive_text()
@@ -725,8 +822,66 @@ def _mount_version(
                     except Exception:
                         log.exception("viz_clear_override_error")
                         await websocket.send_json({"error": "invalid clear_override"})
+                elif msg.startswith("save_definition:"):
+                    try:
+                        data = json.loads(msg[16:])
+                        _def_overrides["replace"][data["text"]] = data["definition"]
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("viz_save_definition", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("viz_save_definition_error")
+                        await websocket.send_json({"error": "invalid save_definition"})
+                elif msg.startswith("clear_definition:"):
+                    try:
+                        data = json.loads(msg[17:])
+                        _def_overrides["replace"].pop(data["text"], None)
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("viz_clear_definition", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("viz_clear_definition_error")
+                        await websocket.send_json({"error": "invalid clear_definition"})
+                elif msg.startswith("save_etymology:"):
+                    try:
+                        data = json.loads(msg[15:])
+                        _def_overrides["etymology_replace"][data["text"]] = data["etymology"]
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("viz_save_etymology", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("viz_save_etymology_error")
+                        await websocket.send_json({"error": "invalid save_etymology"})
+                elif msg.startswith("clear_etymology:"):
+                    try:
+                        data = json.loads(msg[16:])
+                        _def_overrides["etymology_replace"].pop(data["text"], None)
+                        _defov_mod.save(_def_overrides)
+                        trie.definition_overrides = _def_overrides
+                        log.info("viz_clear_etymology", text=data["text"])
+                        await websocket.send_json({"ok": True})
+                    except Exception:
+                        log.exception("viz_clear_etymology_error")
+                        await websocket.send_json({"error": "invalid clear_etymology"})
                 elif msg.startswith("navigate:"):
-                    path = msg[9:]
+                    rest = msg[9:]
+                    # Parse optional epoch prefix: "navigate:{epoch}:{path}"
+                    parts = rest.split(":", 1)
+                    if len(parts) == 2 and parts[0].isdigit():
+                        msg_epoch, path = int(parts[0]), parts[1]
+                    else:
+                        msg_epoch, path = 0, rest
+                    # Reject stale navigates (browser hasn't seen latest TUI state)
+                    if msg_epoch < _global_tui.get("epoch", 0):
+                        log.debug(
+                            "stale_navigate",
+                            msg_epoch=msg_epoch,
+                            state_epoch=_global_tui.get("epoch", 0),
+                        )
+                        continue
                     if not path:
                         # Empty path → reset to root
                         tui_buffer[0] = ""

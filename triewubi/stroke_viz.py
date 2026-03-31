@@ -1275,9 +1275,9 @@ def _mnemonic_groups_viz(
     in the list (so the concatenation invariant is visible) but flagged for
     the renderer to hide.
     """
-    _mnemonics = mnemonic_items if mnemonic_items is not None else MNEMONIC_ITEMS
-    if _mnemonics is None:
-        return []
+    if mnemonic_items is None:
+        return []  # wubi86/98: no mnemonics; browser falls through to l.radicals
+    _mnemonics = mnemonic_items
     items = _mnemonics.get(key_letter.lower(), [])
     groups: list[dict] = []
     for item in items:

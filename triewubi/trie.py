@@ -83,6 +83,7 @@ class WubiTrie:
         self.phrase_index: dict[str, TrieEntry] = {}
         self.hanzi: dict[str, HanziEntry] = {}
         self.overrides: dict | None = None
+        self.definition_overrides: dict | None = None
         self.keys: dict[str, KeyInfo] = keys or KEYS
 
     def insert(self, entry: TrieEntry) -> None:
@@ -130,6 +131,14 @@ class WubiTrie:
             summary[key] = d
         return summary
 
+    def _apply_def_overrides(self, d: dict, text: str) -> dict:
+        """Apply definition_overrides to a to_dict() result if loaded."""
+        if self.definition_overrides:
+            from triewubi.parsers.definition_overrides import apply_to_entry_dict
+
+            apply_to_entry_dict(d, text, self.definition_overrides)
+        return d
+
     def resolve(self, text: str) -> list[dict]:
         """Resolve a string to a list of {char, code, stem, ...} dicts.
 
@@ -156,9 +165,11 @@ class WubiTrie:
 
             if best_entry:
                 d = best_entry.to_dict()
+                phrase_text = text[i : i + best_len]
+                self._apply_def_overrides(d, phrase_text)
                 result.append(
                     {
-                        "char": text[i : i + best_len],
+                        "char": phrase_text,
                         "code": best_entry.code,
                         "stem": "",
                         "pinyin": d.get("pinyin", []),
@@ -177,6 +188,7 @@ class WubiTrie:
                 entry = self.char_index.get(ch)
                 if entry:
                     d = entry.to_dict()
+                    self._apply_def_overrides(d, ch)
                     code = entry.stem or entry.code
                     if self.hanzi:
                         from triewubi.keys import describe_input_for_char
@@ -318,7 +330,7 @@ class WubiTrie:
         # When there's a single match, narrow the input_meaning radicals
         # to only those actually used by the matched character.
         entries = node.entries
-        matches = [e.to_dict() for e in entries]
+        matches = [self._apply_def_overrides(e.to_dict(), e.text) for e in entries]
         if len(entries) == 1 and self.hanzi:
             text = entries[0].text
             if len(text) == 1:
@@ -372,12 +384,14 @@ def build(
     *,
     compute_live_radicals: bool = True,
     overrides: dict | None = None,
+    definition_overrides: dict | None = None,
     keys: dict[str, KeyInfo] | None = None,
 ) -> WubiTrie:
     cedict = cedict or {}
     trie = WubiTrie(keys=keys)
     trie.hanzi = hanzi
     trie.overrides = overrides
+    trie.definition_overrides = definition_overrides
     for we in wubi_entries:
         entry = TrieEntry(
             text=we.text,

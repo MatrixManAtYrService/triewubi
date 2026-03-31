@@ -252,7 +252,7 @@ function makeCharLink(char) {
         // navigate: now broadcasts to all clients (TUI + browsers)
         history.pushState(null, '', '/' + encodeURIComponent(char));
         if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send('navigate:' + char);
+            ws.send('navigate:' + _lastEpoch + ':' + char);
         }
     });
     return a;
@@ -1178,6 +1178,9 @@ function addCharStrokeOverlays(data, detail) {
 let ws;
 let reconnectDelay = 500;
 const MAX_RECONNECT_DELAY = 5000;
+let _lastEpoch = 0;        // server epoch from most recent message
+let _isFirstConnect = true; // only navigate on initial page load, not reconnects
+let _pendingNavigate = null; // deferred navigate path (waits for epoch from replay)
 
 // Extract version prefix from URL: /wubi/06/foo → "/wubi/06"
 const _vpMatch = location.pathname.match(/^(\/wubi\/\d{2})\//);
@@ -1195,15 +1198,32 @@ function connect() {
     ws = new WebSocket('ws://' + location.host + _vPrefix + '/ws/viz');
     ws.onopen = () => {
         reconnectDelay = 500;
-        const path = _stripPrefix(location.pathname);
-        if (path) {
-            ws.send('navigate:' + path);
+        // On initial page load, defer navigate until we receive the replay
+        // (which carries the current epoch). Reconnects skip entirely —
+        // the replay already has the right state.
+        if (_isFirstConnect) {
+            _isFirstConnect = false;
+            const path = _stripPrefix(location.pathname);
+            if (path) {
+                _pendingNavigate = path;
+            }
         }
     };
     ws.onmessage = (e) => {
         const data = JSON.parse(e.data);
+        if (data.epoch !== undefined) _lastEpoch = data.epoch;
+        // Send deferred navigate now that we have the epoch from the replay
+        if (_pendingNavigate !== null) {
+            const path = _pendingNavigate;
+            _pendingNavigate = null;
+            if (ws.readyState === WebSocket.OPEN) {
+                ws.send('navigate:' + _lastEpoch + ':' + path);
+            }
+            return; // skip rendering the replay; navigate response will render
+        }
         if (data.type === 'version_switch') {
             // TUI switched version — follow it
+            _isFirstConnect = true; // next connect is a fresh page
             window.location.href = '/wubi/' + data.version + '/';
             return;
         }
@@ -1241,7 +1261,7 @@ function updateUrl(path) {
 window.addEventListener('popstate', () => {
     const path = _stripPrefix(location.pathname);
     if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send('navigate:' + path);
+        ws.send('navigate:' + _lastEpoch + ':' + path);
     }
 });
 

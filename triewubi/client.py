@@ -160,6 +160,7 @@ def render_candidates(
     override_stroke_map: list[str] | None = None,
     override_active_row: int = 0,
     override_pending_digit: str = "",
+    keys: "dict[str, KeyInfo] | None" = None,
 ) -> str:
     if not s.code:
         # Legend highlight: show radical candidates for the highlighted key
@@ -171,6 +172,7 @@ def render_candidates(
                 override_stroke_map or [],
                 override_active_row,
                 override_pending_digit,
+                keys=keys,
             )
         # Show last committed item's definition when idle
         if s.committed and s.committed[-1].definition:
@@ -220,13 +222,15 @@ def _render_legend_highlight_detail(
     override_stroke_map: list[str] | None = None,
     override_active_row: int = 0,
     override_pending_digit: str = "",
+    keys: "dict[str, KeyInfo] | None" = None,
 ) -> str:
     """Show radical candidates for the legend-highlighted key."""
     from triewubi.keys import KEYS
 
+    _keys = keys if keys is not None else KEYS
     hl = s.highlight_key
     hl_idx = s.highlight_index
-    ki = KEYS.get(hl)
+    ki = _keys.get(hl)
     if not ki:
         return ""
 
@@ -320,6 +324,50 @@ def _render_legend_highlight_detail(
         if has_existing:
             hints.append("Ctrl-D clear override")
         lines.append(f"[dim]{' · '.join(hints)}[/]")
+    return "\n".join(lines)
+
+
+def _render_delete_mode(items: list[dict]) -> str:
+    """Numbered list of deletable overrides."""
+    if not items:
+        return "[dim]No overrides to delete.[/]"
+    lines: list[str] = ["[bold]Delete which override?[/] [dim](Esc to cancel)[/]\n"]
+    current_char = ""
+    for item in items:
+        if item["char"] != current_char:
+            current_char = item["char"]
+            lines.append(f"[bold]{current_char}:[/]")
+        num = item["num"]
+        label = item["label"]
+        lines.append(f"  [bold yellow]{num}[/]. {label}")
+    return "\n".join(lines)
+
+
+def _render_replace_mode(items: list[dict]) -> str:
+    """Numbered list of editable fields."""
+    if not items:
+        return "[dim]No fields to edit.[/]"
+    lines: list[str] = ["[bold]Edit which field?[/] [dim](Esc to cancel)[/]\n"]
+    current_char = ""
+    for item in items:
+        if item["char"] != current_char:
+            current_char = item["char"]
+            lines.append(f"[bold]{current_char}:[/]")
+        num = item["num"]
+        label = item["label"]
+        lines.append(f"  [bold yellow]{num}[/]. {label}")
+    return "\n".join(lines)
+
+
+def _render_text_input(field: str, char: str, buffer: str) -> str:
+    """Text editing UI for definition/etymology."""
+    label = "definition" if field == "definition" else "etymology"
+    lines: list[str] = [
+        f"[bold]New {label} for {char}:[/]",
+        f"> {buffer}[dim]▌[/]",
+        "",
+        "[dim]Enter save · Esc cancel[/]",
+    ]
     return "\n".join(lines)
 
 
@@ -512,6 +560,15 @@ class WubinspectApp(App):
         self._override_pending_digit: str = ""  # first digit when 10+ candidates
         self._radical_stroke_counts: dict[str, int] = {}  # from server
         self._goto_mode: bool = False  # vimium-style jump to related char
+        # Unified delete / replace / text-input modes
+        self._delete_mode: bool = False
+        self._delete_items: list[dict] = []
+        self._replace_mode: bool = False
+        self._replace_items: list[dict] = []
+        self._text_input_mode: bool = False
+        self._text_input_buffer: str = ""
+        self._text_input_field: str = ""   # "definition" or "etymology"
+        self._text_input_char: str = ""    # which text entry we're editing
         self._deferred_pushes: list[dict] = []  # server pushes received during _send
         self._skip_init: bool = False  # skip reset on reconnect (cross-version navigate)
 
@@ -756,6 +813,12 @@ class WubinspectApp(App):
             log.debug("ws_recv", keys=list(resp.keys()) if resp else None)
             return resp
 
+    def _active_keys(self) -> "dict[str, KeyInfo]":
+        from triewubi.keys import KEYS, VERSIONS
+
+        ver = VERSIONS.get(self._current_version)
+        return ver["keys"] if ver else KEYS
+
     def _refresh_display(self) -> None:
         s = self.screen_state
         self.query_one("#input-line", InputLine).update(render_input_line(s))
@@ -763,14 +826,26 @@ class WubinspectApp(App):
             render_input_meaning(s)
         )
         # Fold info below candidates to use the vertical space in that column
-        candidates = render_candidates(
-            s,
-            self._override_mode,
-            self._override_radical,
-            self._override_stroke_map,
-            self._override_active_row,
-            self._override_pending_digit,
-        )
+        if self._text_input_mode:
+            candidates = _render_text_input(
+                self._text_input_field,
+                self._text_input_char,
+                self._text_input_buffer,
+            )
+        elif self._delete_mode:
+            candidates = _render_delete_mode(self._delete_items)
+        elif self._replace_mode:
+            candidates = _render_replace_mode(self._replace_items)
+        else:
+            candidates = render_candidates(
+                s,
+                self._override_mode,
+                self._override_radical,
+                self._override_stroke_map,
+                self._override_active_row,
+                self._override_pending_digit,
+                keys=self._active_keys(),
+            )
         info = render_info(s)
         if info:
             candidates += "\n\n" + info
@@ -974,6 +1049,9 @@ class WubinspectApp(App):
         self.screen_state.highlight_index = None
         self._goto_mode = False
         self._exit_override_mode()
+        self._exit_delete_mode()
+        self._exit_replace_mode()
+        self._exit_text_input()
 
     def _send_highlight(self) -> None:
         """Notify server of the current highlight for viz broadcast."""
@@ -1114,6 +1192,229 @@ class WubinspectApp(App):
         self._override_active_row = 0
         self._override_pending_digit = ""
         self._send_override_state()
+
+    def _exit_delete_mode(self) -> None:
+        self._delete_mode = False
+        self._delete_items = []
+
+    def _exit_replace_mode(self) -> None:
+        self._replace_mode = False
+        self._replace_items = []
+
+    def _exit_text_input(self) -> None:
+        self._text_input_mode = False
+        self._text_input_buffer = ""
+        self._text_input_field = ""
+        self._text_input_char = ""
+
+    def _build_delete_items(self) -> list[dict]:
+        """Scan committed chars and find all deletable overrides."""
+        from triewubi.parsers import definition_overrides as _defov_mod
+        from triewubi.parsers import match_overrides as _mo_mod
+
+        match_ov = _mo_mod.load()
+        def_ov = _defov_mod.load()
+        items: list[dict] = []
+        num = 1
+
+        for cc in self.screen_state.committed:
+            char = cc.char
+            cc_stem = cc.stem or cc.code
+
+            # Stroke overrides for each position
+            if len(char) == 1:
+                char_ov = match_ov.get(char, {}).get(cc_stem, {})
+                for pos_str, entry in sorted(char_ov.items()):
+                    pos = int(pos_str)
+                    key_letter = cc_stem[pos].upper() if pos < len(cc_stem) else "?"
+                    rad = entry.get("radical", "?")
+                    items.append({
+                        "num": num,
+                        "char": char,
+                        "type": "stroke_override",
+                        "label": f"Stroke override at {key_letter} (pos {pos}): {rad}",
+                        "stem": cc_stem,
+                        "position": pos,
+                    })
+                    num += 1
+
+            # Definition replacement
+            if char in def_ov.get("replace", {}):
+                defn = def_ov["replace"][char]
+                short = defn[:40] + "..." if len(defn) > 40 else defn
+                items.append({
+                    "num": num,
+                    "char": char,
+                    "type": "definition_replace",
+                    "label": f'Definition replacement: "{short}"',
+                })
+                num += 1
+
+            # Definition deprecation
+            if char in def_ov.get("deprecate", {}):
+                src = def_ov["deprecate"][char]
+                items.append({
+                    "num": num,
+                    "char": char,
+                    "type": "definition_deprecate",
+                    "label": f"Definition deprecation: skip {src}",
+                })
+                num += 1
+
+            # Etymology replacement
+            if char in def_ov.get("etymology_replace", {}):
+                etym = def_ov["etymology_replace"][char]
+                short = etym[:40] + "..." if len(etym) > 40 else etym
+                items.append({
+                    "num": num,
+                    "char": char,
+                    "type": "etymology_replace",
+                    "label": f'Etymology replacement: "{short}"',
+                })
+                num += 1
+
+        return items
+
+    def _build_replace_items(self) -> list[dict]:
+        """Scan committed chars and list all editable fields."""
+        items: list[dict] = []
+        num = 1
+
+        for cc in self.screen_state.committed:
+            char = cc.char
+            cc_stem = cc.stem or cc.code
+
+            # Definition (always available for editing)
+            defn = cc.definition
+            if defn:
+                short = defn[:40] + "..." if len(defn) > 40 else defn
+                label = f'Definition: "{short}"'
+            else:
+                label = "Definition: [dim](none)[/]"
+            items.append({
+                "num": num,
+                "char": char,
+                "type": "definition",
+                "label": label,
+                "current": defn or "",
+            })
+            num += 1
+
+            # Etymology (always available)
+            etym_text = ""
+            if cc.etymology:
+                hint = cc.etymology.get("hint", "")
+                etype = cc.etymology.get("type", "")
+                etym_text = f"{etype}: {hint}" if etype and hint else hint
+            if etym_text:
+                short = etym_text[:40] + "..." if len(etym_text) > 40 else etym_text
+                label = f'Etymology: "{short}"'
+            else:
+                label = "Etymology: [dim](none)[/]"
+            items.append({
+                "num": num,
+                "char": char,
+                "type": "etymology",
+                "label": label,
+                "current": etym_text or "",
+            })
+            num += 1
+
+            # Stroke mappings for each key position
+            if len(char) == 1 and cc_stem:
+                for pos, key_letter in enumerate(cc_stem):
+                    items.append({
+                        "num": num,
+                        "char": char,
+                        "type": "stroke",
+                        "label": f"Stroke mapping at {key_letter.upper()} (pos {pos})",
+                        "stem": cc_stem,
+                        "position": pos,
+                        "key_letter": key_letter,
+                    })
+                    num += 1
+
+        return items
+
+    def _execute_delete(self, item: dict) -> None:
+        """Delete a single override item."""
+        itype = item["type"]
+        char = item["char"]
+        if itype == "stroke_override":
+            msg = json.dumps({
+                "char": char,
+                "stem": item["stem"],
+                "position": item["position"],
+            })
+            resp = self._send(f"clear_override:{msg}")
+            log.debug("delete_stroke_override", resp=resp)
+        elif itype == "definition_replace":
+            resp = self._send(f"clear_definition:{json.dumps({'text': char})}")
+            log.debug("delete_definition_replace", resp=resp)
+            self._update_committed_definition(char, "")
+        elif itype == "definition_deprecate":
+            resp = self._send(f"clear_deprecation:{json.dumps({'text': char})}")
+            log.debug("delete_definition_deprecate", resp=resp)
+        elif itype == "etymology_replace":
+            resp = self._send(f"clear_etymology:{json.dumps({'text': char})}")
+            log.debug("delete_etymology_replace", resp=resp)
+        self._exit_delete_mode()
+        self._resend_after_override()
+
+    def _save_text_input(self) -> None:
+        """Send the text input buffer as a definition/etymology override."""
+        char = self._text_input_char
+        value = self._text_input_buffer.strip()
+        field = self._text_input_field
+        if field == "definition":
+            if value:
+                resp = self._send(
+                    f"save_definition:{json.dumps({'text': char, 'definition': value})}"
+                )
+            else:
+                resp = self._send(
+                    f"clear_definition:{json.dumps({'text': char})}"
+                )
+            log.debug("save_definition", resp=resp)
+            self._update_committed_definition(char, value)
+        elif field == "etymology":
+            if value:
+                resp = self._send(
+                    f"save_etymology:{json.dumps({'text': char, 'etymology': value})}"
+                )
+            else:
+                resp = self._send(
+                    f"clear_etymology:{json.dumps({'text': char})}"
+                )
+            log.debug("save_etymology", resp=resp)
+        self._exit_text_input()
+        self._exit_replace_mode()
+        self._resend_after_override()
+
+    def _update_committed_definition(self, char: str, definition: str) -> None:
+        """Update the definition on matching CommittedChar(s) in-place."""
+        for cc in self.screen_state.committed:
+            if cc.char == char:
+                cc.definition = definition
+
+    def _find_legend_index(self, char: str, stem_pos: int) -> int | None:
+        """Find the legend (key) index for a given char and stem position."""
+        pos = 0
+        for cc in self.screen_state.committed:
+            cc_stem = cc.stem or cc.code
+            if len(cc.char) == 1 and cc_stem:
+                for sp in range(len(cc_stem)):
+                    if cc.char == char and sp == stem_pos:
+                        return pos
+                    pos += 1
+            else:
+                # Phrase: skip its key count
+                from triewubi.stroke_viz import keys_per_char
+
+                kpc = keys_per_char(cc.char, len(cc.code))
+                for _ci, indices in enumerate(kpc):
+                    pos += len(indices)
+        return None
 
     def _select_radical(self, rad: str) -> None:
         """Transition from radical selection to stroke mapping for the given radical."""
@@ -1269,6 +1570,9 @@ class WubinspectApp(App):
         self._override_active_row = 0
         self._override_pending_digit = ""
         self._goto_mode = False
+        self._exit_delete_mode()
+        self._exit_replace_mode()
+        self._exit_text_input()
         if preserve_state:
             self._skip_init = True
         else:
@@ -1311,6 +1615,84 @@ class WubinspectApp(App):
             event.prevent_default()
             return
 
+        # Text input mode: captures all keys for definition/etymology editing
+        if self._text_input_mode:
+            if key == "escape":
+                self._exit_text_input()
+                # Return to replace mode item list
+                self._refresh_display()
+                event.prevent_default()
+                return
+            if key == "enter":
+                self._save_text_input()
+                event.prevent_default()
+                return
+            if key == "backspace":
+                if self._text_input_buffer:
+                    self._text_input_buffer = self._text_input_buffer[:-1]
+                    self._refresh_display()
+                event.prevent_default()
+                return
+            char = event.character
+            if char and len(char) == 1 and char.isprintable():
+                self._text_input_buffer += char
+                self._refresh_display()
+            event.prevent_default()
+            return
+
+        # Delete mode: select an override to delete by number
+        if self._delete_mode:
+            if key == "escape":
+                self._exit_delete_mode()
+                self._refresh_display()
+                event.prevent_default()
+                return
+            if key in "123456789":
+                idx = int(key) - 1
+                if idx < len(self._delete_items):
+                    self._execute_delete(self._delete_items[idx])
+                event.prevent_default()
+                return
+            event.prevent_default()
+            return
+
+        # Replace mode: select a field to edit by number
+        if self._replace_mode:
+            if key == "escape":
+                self._exit_replace_mode()
+                self._refresh_display()
+                event.prevent_default()
+                return
+            if key in "123456789":
+                idx = int(key) - 1
+                if idx < len(self._replace_items):
+                    item = self._replace_items[idx]
+                    if item["type"] in ("definition", "etymology"):
+                        # Enter text input mode
+                        self._text_input_mode = True
+                        self._text_input_field = item["type"]
+                        self._text_input_char = item["char"]
+                        self._text_input_buffer = item.get("current", "")
+                        self._refresh_display()
+                    elif item["type"] == "stroke":
+                        # Set highlight to the key position, enter radical selection
+                        self._exit_replace_mode()
+                        # Find the legend index for this char/position
+                        hl_idx = self._find_legend_index(
+                            item["char"], item["position"]
+                        )
+                        if hl_idx is not None:
+                            self.screen_state.highlight_key = item["key_letter"]
+                            self.screen_state.highlight_index = hl_idx
+                            self._send_highlight()
+                            self._override_mode = "radical"
+                            self._send_override_state()
+                        self._refresh_display()
+                event.prevent_default()
+                return
+            event.prevent_default()
+            return
+
         # Override editing mode intercepts all keys
         if self._override_mode:
             # Ctrl-D clears existing override from any editing state
@@ -1330,10 +1712,8 @@ class WubinspectApp(App):
                 event.prevent_default()
                 return
             if self._override_mode == "radical":
-                from triewubi.keys import KEYS
-
                 hl = self.screen_state.highlight_key
-                ki = KEYS.get(hl) if hl else None
+                ki = self._active_keys().get(hl) if hl else None
                 if key == "backspace":
                     if self._override_pending_digit:
                         # Cancel pending digit, stay in radical mode
@@ -1453,10 +1833,17 @@ class WubinspectApp(App):
             event.prevent_default()
             return
 
-        # Ctrl-D clears override at highlighted position (even outside edit mode)
+        # Ctrl-D: with highlight → clear that specific override (existing)
+        # Without highlight, in committed view → enter unified delete mode
         if key == "ctrl+d":
             if self.screen_state.highlight_key and self._in_committed_view:
                 self._clear_current_override()
+            elif self._in_committed_view:
+                items = self._build_delete_items()
+                if items:
+                    self._delete_mode = True
+                    self._delete_items = items
+                    self._refresh_display()
             event.prevent_default()
             return
 
@@ -1476,6 +1863,16 @@ class WubinspectApp(App):
             # Any other key exits goto mode and falls through
             self._goto_mode = False
             self._refresh_display()
+
+        # Ctrl+R enters replace/edit mode (committed view only)
+        if key == "ctrl+r" and self._in_committed_view:
+            items = self._build_replace_items()
+            if items:
+                self._replace_mode = True
+                self._replace_items = items
+                self._refresh_display()
+            event.prevent_default()
+            return
 
         # Ctrl+G toggles goto-related mode (committed view only)
         if key == "ctrl+g" and self._in_committed_view:

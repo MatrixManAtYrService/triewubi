@@ -129,6 +129,7 @@ def serve(
 
     from triewubi.keys import VERSIONS
     from triewubi.parsers import (
+        definition_overrides as defov,
         makemeahanzi,
         match_overrides,
         radical_atlas,
@@ -162,6 +163,11 @@ def serve(
     typer.echo(f"Loading definitions from {definitions_path} ...")
     definitions = source_selection.load(definitions_path)
     typer.echo(f"  {len(definitions)} entries")
+
+    def_overrides = defov.load()
+    n_defov = sum(len(v) for v in def_overrides.values())
+    if n_defov:
+        typer.echo(f"Loaded {n_defov} definition overrides")
 
     # Per-version loading
     versions: dict[str, VersionResources] = {}
@@ -199,7 +205,7 @@ def serve(
         typer.echo(f"Building trie for Wubi {ver} ...")
         trie = build(
             wubi_entries, spelling, hanzi, definitions,
-            overrides=overrides, keys=keys,
+            overrides=overrides, definition_overrides=def_overrides, keys=keys,
         )
         typer.echo(f"  {trie.root.count_reachable()} total reachable entries")
 
@@ -220,6 +226,7 @@ def serve(
             atlas=atlas,
             keys=keys,
             mnemonics=ver_info["mnemonics"],
+            definition_overrides=def_overrides,
             version=ver,
         )
 
@@ -325,9 +332,15 @@ def build_definitions(
     with priority.json overrides). Only entries reachable from wubi codes are
     included.
 
+    Also consumes definition_overrides.json: ``deprecate`` entries skip a source,
+    ``replace`` entries override the definition, and ``etymology_replace`` entries
+    override the etymology_text field.
+
     Run this once after updating source data (nix flake update, fetch-kaikki, etc).
     """
     import json
+
+    from triewubi.parsers import definition_overrides as defov
 
     wubi_texts, sources, prio = _load_definition_sources(
         wubi_dict,
@@ -336,13 +349,43 @@ def build_definitions(
         priority_file,
     )
 
+    def_ov = defov.load()
+    n_defov = sum(len(v) for v in def_ov.values())
+    if n_defov:
+        typer.echo(f"Loaded {n_defov} definition overrides")
+
     entries: dict[str, dict] = {}
     counts: dict[str, int] = {s: 0 for s in SOURCE_ORDER}
+    override_count = 0
 
     for text in sorted(wubi_texts):
+        # definition_overrides.replace takes highest priority
+        if text in def_ov.get("replace", {}):
+            entry: dict = {
+                "source": "override",
+                "definitions": [def_ov["replace"][text]],
+            }
+            # Carry over pinyin/traditional from best available source
+            for source_name in SOURCE_ORDER:
+                if text in sources[source_name]:
+                    donor = sources[source_name][text]
+                    if donor.pinyin:
+                        entry["pinyin"] = donor.pinyin
+                    if donor.traditional != donor.simplified:
+                        entry["traditional"] = donor.traditional
+                    break
+            if text in def_ov.get("etymology_replace", {}):
+                entry["etymology_text"] = def_ov["etymology_replace"][text]
+            entries[text] = entry
+            override_count += 1
+            continue
+
+        # Determine which sources to skip (deprecate)
+        deprecated_source = def_ov.get("deprecate", {}).get(text)
+
         # Check for prefer override
         preferred_source = prio.prefer.get(text) if prio else None
-        if preferred_source and text in sources[preferred_source]:
+        if preferred_source and preferred_source != deprecated_source and text in sources[preferred_source]:
             winner_name = preferred_source
             winner = sources[preferred_source][text]
         else:
@@ -352,12 +395,14 @@ def build_definitions(
             winner = None
             winner_name = None
             for source_name in SOURCE_ORDER:
+                if source_name == deprecated_source:
+                    continue
                 if text not in sources[source_name]:
                     continue
                 candidate = sources[source_name][text]
                 if source_name == "cedict" and _is_crossref(candidate):
                     kaikki_entry = sources["kaikki"].get(text)
-                    if kaikki_entry and not _is_crossref(kaikki_entry):
+                    if kaikki_entry and not _is_crossref(kaikki_entry) and "kaikki" != deprecated_source:
                         winner = kaikki_entry
                         winner_name = "kaikki"
                         break
@@ -368,7 +413,7 @@ def build_definitions(
         if winner is None:
             continue
 
-        entry: dict = {
+        entry = {
             "source": winner_name,
             "definitions": winner.definitions,
         }
@@ -376,7 +421,10 @@ def build_definitions(
             entry["traditional"] = winner.traditional
         if winner.pinyin:
             entry["pinyin"] = winner.pinyin
-        if winner.etymology_text:
+        # etymology_replace overrides etymology_text
+        if text in def_ov.get("etymology_replace", {}):
+            entry["etymology_text"] = def_ov["etymology_replace"][text]
+        elif winner.etymology_text:
             entry["etymology_text"] = winner.etymology_text
         entries[text] = entry
         counts[winner_name] = counts[winner_name] + 1
@@ -405,6 +453,8 @@ def build_definitions(
         typer.echo(f"  {source_name}: {counts[source_name]}")
     if prio and prio.define:
         typer.echo(f"  manual: {len(prio.define)}")
+    if override_count:
+        typer.echo(f"  definition_overrides: {override_count}")
     typer.echo(f"Written to {output}")
 
 
@@ -1106,6 +1156,156 @@ def client(
         from triewubi.client import run
 
         run(url, init=init or None)
+
+
+@app.command()
+def definitions(
+    text: str = typer.Argument(help="Chinese text to look up definitions for"),
+) -> None:
+    """Show definitions from all sources for a given text.
+
+    Displays cedict, kaikki, handedict, makemeahanzi, and any manual overrides,
+    then indicates which source is currently active.
+    """
+    import json
+
+    from triewubi.parsers import (
+        cedict as cd,
+        definition_overrides as defov,
+        handedict as hd,
+        kaikki as kk,
+        makemeahanzi,
+        priority as prio_mod,
+    )
+
+    # Load all sources
+    cedict = cd.parse()
+    kaikki_path = DATA / "kaikki.jsonl"
+    kaikki: dict = {}
+    if kaikki_path.exists():
+        kaikki = kk.parse(kaikki_path)
+    handedict_path = DATA / "handedict_en.tab.zip"
+    handedict: dict = {}
+    if handedict_path.exists():
+        handedict = hd.parse(handedict_path)
+    hanzi_path = DATA / "dictionary.jsonl"
+    hanzi: dict = {}
+    if hanzi_path.exists():
+        hanzi = makemeahanzi.parse(hanzi_path)
+    def_ov = defov.load()
+    prio = prio_mod.parse() if prio_mod.PRIORITY_JSON.exists() else None
+
+    # Load source_selection for active source info
+    sel_path = DATA / "source_selection.json"
+    sel_data: dict = {}
+    if sel_path.exists():
+        sel_data = json.loads(sel_path.read_text(encoding="utf-8"))
+
+    # Display header
+    pinyin_parts: list[str] = []
+    ce = cedict.get(text)
+    if ce and ce.pinyin:
+        pinyin_parts.append(ce.pinyin)
+    typer.echo(f"\n{text}  {' '.join(pinyin_parts)}\n")
+
+    # Show each source
+    sources_found: dict[str, str] = {}
+
+    if ce:
+        defn = "; ".join(ce.definitions)
+        sources_found["cedict"] = defn
+        typer.echo(f"  {'cedict':<15} {defn}")
+    else:
+        typer.echo(f"  {'cedict':<15} [dim](no entry)[/]")
+
+    ke = kaikki.get(text)
+    if ke:
+        defn = "; ".join(ke.definitions)
+        sources_found["kaikki"] = defn
+        typer.echo(f"  {'kaikki':<15} {defn}")
+    else:
+        typer.echo(f"  {'kaikki':<15} (no entry)")
+
+    he = handedict.get(text)
+    if he:
+        defn = "; ".join(he.definitions)
+        sources_found["handedict"] = defn
+        typer.echo(f"  {'handedict':<15} {defn}")
+    else:
+        typer.echo(f"  {'handedict':<15} (no entry)")
+
+    # makemeahanzi (single chars only)
+    hz = hanzi.get(text) if len(text) == 1 else None
+    if hz and hz.definition:
+        sources_found["makemeahanzi"] = hz.definition
+        typer.echo(f"  {'makemeahanzi':<15} {hz.definition}")
+    else:
+        typer.echo(f"  {'makemeahanzi':<15} (no entry)")
+
+    # priority.json manual definition
+    if prio and text in prio.define:
+        prio_defn = prio.define[text].definitions[0]
+        sources_found["priority"] = prio_defn
+        typer.echo(f"  {'priority':<15} {prio_defn}")
+
+    # source_selection.json manual definition (define section)
+    sel_manual = sel_data.get("define", {}).get(text)
+    if sel_manual:
+        sources_found["manual"] = sel_manual
+        typer.echo(f"  {'manual':<15} {sel_manual}")
+
+    # definition_overrides.json replacement
+    if text in def_ov.get("replace", {}):
+        ov_defn = def_ov["replace"][text]
+        sources_found["override"] = ov_defn
+        typer.echo(f"  {'override':<15} {ov_defn}")
+
+    # Deprecation
+    if text in def_ov.get("deprecate", {}):
+        dep_src = def_ov["deprecate"][text]
+        typer.echo(f"\n  [deprecation: skip {dep_src}]")
+
+    # Etymology
+    typer.echo()
+    etym_shown = False
+    if text in def_ov.get("etymology_replace", {}):
+        typer.echo(f"  etymology (override): {def_ov['etymology_replace'][text]}")
+        etym_shown = True
+    if ce and ce.etymology_text:
+        typer.echo(f"  etymology (kaikki): {ce.etymology_text}")
+        etym_shown = True
+    if hz and hz.etymology:
+        hint = hz.etymology.get("hint", "")
+        etype = hz.etymology.get("type", "")
+        if hint:
+            typer.echo(f"  etymology (makemeahanzi): {etype}: {hint}")
+            etym_shown = True
+    if not etym_shown:
+        typer.echo("  etymology: (none)")
+
+    # Active source
+    typer.echo()
+    if text in def_ov.get("replace", {}):
+        typer.echo(f"  → active: override (from definition_overrides.json)")
+    elif text in def_ov.get("deprecate", {}):
+        typer.echo(f"  → active: (deprecated — {def_ov['deprecate'][text]} skipped)")
+    else:
+        sel_entries = sel_data.get("entries", {})
+        manual_defs = sel_data.get("define", {})
+        if text in manual_defs:
+            typer.echo(f"  → active: manual (from source_selection.json define)")
+        elif text in sel_entries:
+            src = sel_entries[text].get("source", "?")
+            typer.echo(f"  → active: {src} (from source_selection.json)")
+        elif sources_found:
+            # Best guess from source order
+            for s in ["cedict", "kaikki", "handedict", "makemeahanzi"]:
+                if s in sources_found:
+                    typer.echo(f"  → active: {s} (default priority)")
+                    break
+        else:
+            typer.echo("  → active: (no definition available)")
+    typer.echo()
 
 
 @app.command()

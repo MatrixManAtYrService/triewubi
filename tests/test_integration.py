@@ -127,10 +127,11 @@ def test_navigate_intermediate_replaces_state(server, ws_url):
     committed = [{"char": "东", "code": "ai", "stem": "ai"}]
     tui_ws.send(f"commit:{json.dumps(committed)}")
     json.loads(tui_ws.recv())  # consume commit response
-    json.loads(viz_ws.recv())  # consume viz broadcast
+    viz_broadcast = json.loads(viz_ws.recv())  # consume viz broadcast
+    epoch = viz_broadcast.get("epoch", 0)
 
-    # Browser navigates to intermediate code "ab"
-    viz_ws.send("navigate:ab")
+    # Browser navigates to intermediate code "ab" (include epoch)
+    viz_ws.send(f"navigate:{epoch}:ab")
     # TUI should receive a navigate push with code="ab" and trie_state
     nav_msg = json.loads(tui_ws.recv())
     assert nav_msg["type"] == "navigate"
@@ -166,10 +167,11 @@ def test_navigate_committed_clears_buffer(server, ws_url):
     json.loads(viz_ws.recv())  # consume viz intermediate broadcast
     tui_ws.send("b")
     json.loads(tui_ws.recv())
-    json.loads(viz_ws.recv())  # consume viz intermediate broadcast
+    viz_broadcast = json.loads(viz_ws.recv())  # consume viz intermediate broadcast
+    epoch = viz_broadcast.get("epoch", 0)
 
-    # Browser navigates to committed character 是
-    viz_ws.send("navigate:是")
+    # Browser navigates to committed character 是 (include epoch)
+    viz_ws.send(f"navigate:{epoch}:是")
     # TUI receives navigate with resolved char and empty code
     nav_msg = json.loads(tui_ws.recv())
     json.loads(viz_ws.recv())  # consume viz broadcast for committed
@@ -199,10 +201,11 @@ def test_navigate_empty_resets_to_root(server, ws_url):
     # TUI types some keys
     tui_ws.send("a")
     json.loads(tui_ws.recv())
-    json.loads(viz_ws.recv())
+    viz_broadcast = json.loads(viz_ws.recv())
+    epoch = viz_broadcast.get("epoch", 0)
 
-    # Browser navigates to empty path
-    viz_ws.send("navigate:")
+    # Browser navigates to empty path (include epoch)
+    viz_ws.send(f"navigate:{epoch}:")
     # TUI receives navigate with empty resolved, empty code
     nav_msg = json.loads(tui_ws.recv())
     assert nav_msg["type"] == "navigate"

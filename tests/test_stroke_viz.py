@@ -730,8 +730,10 @@ def test_mnemonic_valid_positions():
 
 def test_mnemonic_groups_in_legend(hanzi, graphics):
     """Legend entries include mnemonic_groups."""
+    from triewubi.keys import MNEMONIC_ITEMS
+
     committed = [{"char": "东", "code": "ai", "stem": "aii"}]
-    payload = build_viz_payload(committed, graphics, hanzi)
+    payload = build_viz_payload(committed, graphics, hanzi, mnemonic_items=MNEMONIC_ITEMS)
     for entry in payload["legend"]:
         assert "mnemonic_groups" in entry
         groups = entry["mnemonic_groups"]
