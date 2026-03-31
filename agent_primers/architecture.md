@@ -30,7 +30,7 @@ triewubi/
                     -b/-j/-c/-q/--port/--log directly.
                   app — Typer app for `triewubi-ctl`. Commands: serve, client,
                     build-atlas, build-definitions, build-glyphwiki,
-                    merge-graphics, missing-graphics, stats,
+                    build-related, merge-graphics, missing-graphics, stats,
                     compare-definitions, derive-radicals,
                     inspect-radicals, radical-coverage.
   server.py       FastAPI app with /ws, /ws/viz, GET /, GET /{path}, and /health.
@@ -68,6 +68,13 @@ triewubi/
   stroke_viz.py   Stroke coloring logic. Maps wubi keystrokes → decomposition
                   components → stroke colors. Classifies stroke types from
                   median data. Pure functions, no I/O.
+  build_recommendations.py  Pre-computes homophone and variant relationships
+                  between characters. Output merged into related.json.
+  build_graph.py  Pre-computes structural relationships: component/component-of
+                  (IDS decomposition), phonetic/semantic (pictophonetic etymology),
+                  etymology (CJK chars from ideographic/pictographic hints),
+                  in-phrase (phrases containing a character). Output merged
+                  into related.json. See client.py render_related() for display.
   parsers/
     wubi_dict.py      Parses rime-format wubi.dict.yaml → list[WubiEntry]
     wb_spelling.py    Parses wb_spelling.dict.yaml → dict[str, SpellingEntry]

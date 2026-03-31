@@ -105,7 +105,9 @@ These are in `../sources/` but triewubi doesn't read them yet:
 - **chinese-xinhua/** — 31K chengyu with definitions and source texts
 - **chinese-idiom-db/** — 13K chengyu in SQLite format
 - **fix_article/wubi.json** — cross-version (86/98/06) code comparison
-- **hanziDB.csv/** — character frequency ranks + HSK levels
+- **hanziDB.csv/** — character frequency ranks + HSK levels (optionally used
+  by `build_recommendations.py` and `build_graph.py` for popularity sorting;
+  gracefully falls back to empty when missing)
 - **animCJK/** — alternative stroke animation data
 - **chinese-etymology/** — historical character form images
 

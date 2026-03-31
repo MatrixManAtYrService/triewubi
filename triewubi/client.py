@@ -513,6 +513,7 @@ class WubinspectApp(App):
         self._radical_stroke_counts: dict[str, int] = {}  # from server
         self._goto_mode: bool = False  # vimium-style jump to related char
         self._deferred_pushes: list[dict] = []  # server pushes received during _send
+        self._skip_init: bool = False  # skip reset on reconnect (cross-version navigate)
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
@@ -547,7 +548,10 @@ class WubinspectApp(App):
         except Exception as e:
             self.call_from_thread(self._show_error, str(e))
             return
-        if self._init:
+        if self._skip_init:
+            self._skip_init = False
+            self.call_from_thread(self._sync_after_version_switch)
+        elif self._init:
             self.call_from_thread(self._restore_init)
         else:
             self.call_from_thread(self._load_initial_state)
@@ -565,12 +569,14 @@ class WubinspectApp(App):
             pending = list(self._deferred_pushes)
             self._deferred_pushes.clear()
             for msg in pending:
+                if not self._ws:
+                    break
                 try:
                     self._handle_server_push(msg)
                 except Exception:
                     log.exception("deferred_push_error")
         # Check for new messages on the wire
-        while True:
+        while self._ws:
             try:
                 raw = self._ws.recv(timeout=0)
             except TimeoutError:
@@ -587,12 +593,17 @@ class WubinspectApp(App):
     def _handle_server_push(self, msg: dict) -> None:
         """Handle a server-pushed message (navigate or keystroke from browser)."""
         msg_type = msg.get("type")
+        msg_version = msg.get("version")
         if msg_type == "navigate":
             resolved = msg.get("resolved", [])
             code = msg.get("code", "")
             trie_state = msg.get("trie_state")
             self._apply_navigation(resolved, code=code, trie_state=trie_state)
+            if msg_version and msg_version != self._current_version:
+                self._switch_version(msg_version, preserve_state=True)
         elif msg_type == "keystroke":
+            if msg_version and msg_version != self._current_version:
+                return
             key = msg.get("key", "")
             self._apply_remote_keystroke(key)
 
@@ -659,6 +670,8 @@ class WubinspectApp(App):
                 self._select(0)
             return
         if len(key) == 1 and key.isalpha():
+            if self._input_locked:
+                return
             ch = key.lower()
             self._clear_highlight()
             self.screen_state.last_input_meaning = None
@@ -671,6 +684,17 @@ class WubinspectApp(App):
     def _load_initial_state(self) -> None:
         result = self._send("reset")
         self._update_trie(result)
+        self._refresh_display()
+
+    def _sync_after_version_switch(self) -> None:
+        """After cross-version navigate, sync server buffer with local state."""
+        if self.screen_state.code:
+            self._replay_code(self.screen_state.code)
+        else:
+            result = self._send("reset")
+            self._update_trie(result)
+        if self.screen_state.committed:
+            self._send_commit()
         self._refresh_display()
 
     def _restore_init(self) -> None:
@@ -924,6 +948,17 @@ class WubinspectApp(App):
     def _in_committed_view(self) -> bool:
         """True when viewing committed chars (no active code input)."""
         return bool(self.screen_state.committed) and not self.screen_state.code
+
+    @property
+    def _input_locked(self) -> bool:
+        """True when new character input should be rejected.
+
+        Once a character is committed, only backspace (to return to an
+        indeterminate state) is accepted — no new keys.
+        # TODO: extract to Haxe so the same guard compiles to both
+        # Python (TUI) and JS (browser-only view).
+        """
+        return self._in_committed_view
 
     def _highlightable_keys(self) -> list[str]:
         """Keys that can be highlighted in the current view."""
@@ -1207,12 +1242,16 @@ class WubinspectApp(App):
         self._exit_override_mode()
         self._resend_after_override()
 
-    def _switch_version(self, new_version: str) -> None:
-        """Switch to a different Wubi version, preserving committed chars."""
+    def _switch_version(self, new_version: str, preserve_state: bool = False) -> None:
+        """Switch to a different Wubi version.
+
+        When preserve_state is True (cross-version navigate from browser),
+        keep the current screen_state and just reconnect to sync the server.
+        """
         if new_version == self._current_version:
             return
-        # Save committed chars text for re-resolution against new version
-        chars_text = "".join(c.char for c in self.screen_state.committed)
+        if not preserve_state:
+            chars_text = "".join(c.char for c in self.screen_state.committed)
         # Close old WebSocket
         if self._ws:
             self._ws.close()
@@ -1230,10 +1269,12 @@ class WubinspectApp(App):
         self._override_active_row = 0
         self._override_pending_digit = ""
         self._goto_mode = False
-        self.screen_state = ScreenState()
-        # If there were committed chars, re-resolve them against the new version
-        if chars_text:
-            self._init = chars_text
+        if preserve_state:
+            self._skip_init = True
+        else:
+            self.screen_state = ScreenState()
+            if chars_text:
+                self._init = chars_text
         # Reconnect
         self._connect()
         # Update UI
@@ -1518,6 +1559,9 @@ class WubinspectApp(App):
             # Uppercase letter → set highlight (works in both views)
             if char.isupper():
                 self._set_highlight(char.lower())
+                event.prevent_default()
+                return
+            if self._input_locked:
                 event.prevent_default()
                 return
             # Lowercase letter → normal keystroke, clear highlight

@@ -151,13 +151,23 @@ def create_app(
     def root():
         return RedirectResponse(f"/wubi/{default_version}/")
 
+    # Global state shared across all version closures
+    _global_tui: dict = {"ws": None, "version": None}
+    _all_viz_clients: dict[str, list] = {}
+
     for ver, res in versions.items():
-        _mount_version(app, ver, res)
+        _mount_version(app, ver, res, _global_tui, _all_viz_clients)
 
     return app
 
 
-def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
+def _mount_version(
+    app: FastAPI,
+    version: str,
+    res: VersionResources,
+    _global_tui: dict,
+    _all_viz_clients: dict[str, list],
+) -> None:
     """Mount all routes for a single Wubi version under /wubi/{version}/."""
     from triewubi.parsers import match_overrides
 
@@ -172,6 +182,7 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
 
     # Per-version mutable state
     viz_clients: list[WebSocket] = []
+    _all_viz_clients[version] = viz_clients
     tui_ws: list[WebSocket | None] = [None]  # mutable container for TUI ws ref
     last_viz_payload: list[dict | None] = [None]
     last_committed: list[list[dict]] = [[]]
@@ -191,14 +202,18 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
             viz_clients.remove(ws)
 
     async def _push_to_tui(payload: dict) -> None:
-        """Push a message to the TUI WebSocket if connected."""
-        ws = tui_ws[0]
-        if ws is None:
+        """Push a message to the TUI WebSocket, crossing versions if needed."""
+        gws = _global_tui.get("ws")
+        if gws is None:
             return
+        # Tag cross-version messages so the TUI knows to switch
+        if _global_tui.get("version") != version:
+            payload = {**payload, "version": version}
         try:
-            await ws.send_json(payload)
+            await gws.send_json(payload)
         except Exception:
-            tui_ws[0] = None
+            _global_tui["ws"] = None
+            _global_tui["version"] = None
 
     def _build_char_stems(committed: list[dict]) -> dict[str, str]:
         """Build per-character stem lookup from committed items."""
@@ -415,7 +430,21 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
     @app.websocket(prefix + "/ws")
     async def ws_endpoint(websocket: WebSocket):
         await websocket.accept()
+        # Track global TUI; notify old version's viz clients on switch
+        old_tui_version = _global_tui.get("version")
+        _global_tui["ws"] = websocket
+        _global_tui["version"] = version
         tui_ws[0] = websocket
+        if old_tui_version and old_tui_version != version:
+            old_viz = _all_viz_clients.get(old_tui_version, [])
+            dead: list[WebSocket] = []
+            for ws in old_viz:
+                try:
+                    await ws.send_json({"type": "version_switch", "version": version})
+                except Exception:
+                    dead.append(ws)
+            for ws in dead:
+                old_viz.remove(ws)
         log.info("ws_connect", version=version, endpoint=prefix + "/ws")
         tui_buffer[0] = ""
         try:
@@ -646,6 +675,9 @@ def _mount_version(app: FastAPI, version: str, res: VersionResources) -> None:
                     await _broadcast_to_viz(intermediate)
         except WebSocketDisconnect:
             tui_ws[0] = None
+            if _global_tui.get("version") == version:
+                _global_tui["ws"] = None
+                _global_tui["version"] = None
             log.info("ws_disconnect", version=version, endpoint=prefix + "/ws")
 
     @app.websocket(prefix + "/ws/viz")

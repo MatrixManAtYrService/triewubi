@@ -43,6 +43,11 @@ inventory.
   as pictographic, ideographic, or pictophonetic. The `matches` field is
   critical for stroke visualization — it maps each stroke to its position in
   the decomposition tree (see `agent_primers/stroke_viz.md`).
+  Also used by `build_graph.py` to extract structural relationships:
+  `decomposition` → component/component-of edges, `etymology.phonetic`/
+  `etymology.semantic` → phonetic/semantic edges (pictophonetic chars),
+  `etymology.hint` → etymology edges (CJK chars mentioned in ideographic/
+  pictographic hints).
 
 ## Stroke SVG data (merged graphics.jsonl)
 

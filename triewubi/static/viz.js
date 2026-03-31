@@ -1202,6 +1202,11 @@ function connect() {
     };
     ws.onmessage = (e) => {
         const data = JSON.parse(e.data);
+        if (data.type === 'version_switch') {
+            // TUI switched version — follow it
+            window.location.href = '/wubi/' + data.version + '/';
+            return;
+        }
         if (data.type === 'intermediate') {
             renderIntermediate(data);
             updateUrl(data.input || '');

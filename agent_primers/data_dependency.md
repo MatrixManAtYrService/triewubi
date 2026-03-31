@@ -14,6 +14,7 @@ All data files live in `triewubi/data/` and are bundled into the wheel as packag
 | `graphics.jsonl` | `triewubi-ctl merge-graphics` + `triewubi-ctl build-glyphwiki` | ~80M | Merged stroke SVG data from makemeahanzi + AnimCJK + GlyphWiki. See `agent_primers/graphics_pipeline.md` |
 | `source_selection.json` | `triewubi-ctl build-definitions` CLI command | 13M | Pre-resolved English definitions for all wubi texts. One winning definition per entry from cedict/kaikki/handedict, with manual overrides |
 | `radical_atlas.ndjson` | `triewubi-ctl build-atlas` CLI command | 260K | Generated from makemeahanzi data |
+| `related.json` | `triewubi-ctl build-related` CLI command | ~15M | Pre-computed character relationships: homophones, variants (from `build_recommendations.py`) plus structural graph edges — component, component-of, phonetic, semantic, etymology, in-phrase (from `build_graph.py`). Loaded lazily on first Ctrl+G in the TUI |
 | `match_overrides.json` | Browser editor / hand-edited | <1K | Manual radical match overrides for cases where automated identification fails. See `agent_primers/live_radicals.md` |
 
 ### Build-time data (used by `triewubi-ctl build-definitions`)
@@ -54,4 +55,5 @@ After any source update, re-run `triewubi-ctl build-definitions` to regenerate `
 - **CC-CEDICT**: Update `pycccedict` package, then `triewubi-ctl build-definitions`.
 - **radical_atlas**: Run `triewubi-ctl build-atlas` to regenerate from the current dictionary/graphics data.
 - **graphics.jsonl**: Run `triewubi-ctl merge-graphics` then `triewubi-ctl build-glyphwiki`. Requires GlyphWiki dump at `../sources/kage-engine/dump_newest_only.txt` (download from `glyphwiki.org/dump.tar.gz`).
+- **related.json**: Run `triewubi-ctl build-related`. Reads `dictionary.jsonl`, `wubi.dict.yaml`, `wb_spelling.dict.yaml`, `source_selection.json`, and optionally `hanziDB.csv` (for frequency-based sorting). Merges homophone/variant relationships with structural graph edges.
 - **priority.json**: Edit `triewubi/data/priority.json` directly, then `triewubi-ctl build-definitions`.
