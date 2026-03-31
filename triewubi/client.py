@@ -402,24 +402,58 @@ def render_branches(s: ScreenState) -> str:
     return "\n".join(lines)
 
 
-def render_related(s: ScreenState, goto_mode: bool = False) -> str:
-    """Show related characters (homophones/variants) for the last committed char."""
+def _build_related_list(s: ScreenState) -> list[dict]:
+    """Build the full related list for the current view.
+
+    For multi-character phrases, prepend individual constituent characters
+    so the user can navigate to them directly. Handles both cases:
+    - Multiple CommittedChars (phrase resolved to individual chars)
+    - Single CommittedChar whose .char is a multi-char string (phrase as unit)
+    """
     if s.code or not s.committed:
-        return ""
+        return []
     last = s.committed[-1]
     related = _get_related()
-    rels = related.get(last.char, [])
+
+    # Collect all individual characters across committed entries
+    all_chars: list[str] = []
+    for cc in s.committed:
+        for ch in cc.char:
+            all_chars.append(ch)
+
+    # Use the last individual character for base related lookup
+    last_char = all_chars[-1]
+    rels = list(related.get(last_char, []))
+
+    # For phrases, prepend constituent characters
+    if len(all_chars) > 1:
+        seen = {r["char"] for r in rels}
+        constituents = []
+        for ch in all_chars:
+            if ch not in seen:
+                seen.add(ch)
+                constituents.append({"char": ch, "type": "constituent"})
+        rels = constituents + rels
+    return rels
+
+
+def render_related(s: ScreenState, goto_mode: bool = False) -> str:
+    """Show related characters (homophones/variants) for the last committed char."""
+    rels = _build_related_list(s)
     if not rels:
         return ""
 
-    lines: list[str] = [f"[bold]Related to {last.char}:[/]\n"]
+    phrase = "".join(cc.char for cc in s.committed)
+    lines: list[str] = [f"[bold]Related to {phrase}:[/]\n"]
     for i, r in enumerate(rels[:9]):
         num = i + 1
         ch = r["char"]
         rtype = r["type"]
         pinyin = r.get("pinyin", "")
 
-        if rtype == "more-popular-variant":
+        if rtype == "constituent":
+            tag = "[cyan]◇ char[/]"
+        elif rtype == "more-popular-variant":
             tag = "[bold green]▸ common[/]"
         elif rtype == "less-popular-variant":
             tag = "[dim]◂ rare[/]"
@@ -1146,9 +1180,7 @@ class WubinspectApp(App):
         """Jump to a related character by index (0-based)."""
         if not self._in_committed_view or not self.screen_state.committed:
             return
-        last = self.screen_state.committed[-1]
-        related = _get_related()
-        rels = related.get(last.char, [])
+        rels = _build_related_list(self.screen_state)
         if index >= len(rels) or index >= 9:
             return
         target = rels[index]["char"]
@@ -1876,9 +1908,7 @@ class WubinspectApp(App):
 
         # Ctrl+G toggles goto-related mode (committed view only)
         if key == "ctrl+g" and self._in_committed_view:
-            related = _get_related()
-            last = self.screen_state.committed[-1] if self.screen_state.committed else None
-            if last and related.get(last.char):
+            if self.screen_state.committed and _build_related_list(self.screen_state):
                 self._goto_mode = True
                 self._refresh_display()
             event.prevent_default()

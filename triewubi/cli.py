@@ -1160,12 +1160,20 @@ def client(
 
 @app.command()
 def definitions(
-    text: str = typer.Argument(help="Chinese text to look up definitions for"),
+    text: str = typer.Argument("", help="Chinese text to look up (omit with --missing)"),
+    missing: bool = typer.Option(
+        False, "--missing", help="List wubi entries with no definition",
+    ),
+    phrases_only: bool = typer.Option(
+        False, "--phrases-only", help="With --missing, only show multi-char phrases",
+    ),
+    limit: int = typer.Option(
+        0, "--limit", "-n", help="Max entries to show (0 = unlimited)",
+    ),
 ) -> None:
     """Show definitions from all sources for a given text.
 
-    Displays cedict, kaikki, handedict, makemeahanzi, and any manual overrides,
-    then indicates which source is currently active.
+    With --missing, lists wubi entries that have no definition in any source.
     """
     import json
 
@@ -1177,6 +1185,14 @@ def definitions(
         makemeahanzi,
         priority as prio_mod,
     )
+
+    if missing:
+        _definitions_missing(phrases_only, limit)
+        return
+
+    if not text:
+        typer.echo("Error: TEXT argument required (or use --missing)", err=True)
+        raise typer.Exit(1)
 
     # Load all sources
     cedict = cd.parse()
@@ -1216,7 +1232,7 @@ def definitions(
         sources_found["cedict"] = defn
         typer.echo(f"  {'cedict':<15} {defn}")
     else:
-        typer.echo(f"  {'cedict':<15} [dim](no entry)[/]")
+        typer.echo(f"  {'cedict':<15} (no entry)")
 
     ke = kaikki.get(text)
     if ke:
@@ -1306,6 +1322,131 @@ def definitions(
         else:
             typer.echo("  → active: (no definition available)")
     typer.echo()
+
+
+@app.command()
+def related(
+    text: str = typer.Argument(..., help="Chinese text to look up"),
+) -> None:
+    """Show related characters/phrases for a given text."""
+    import json
+
+    path = DATA / "related.json"
+    if not path.exists():
+        typer.echo("Error: related.json not found. Run `twctl build-related` first.", err=True)
+        raise typer.Exit(1)
+
+    from triewubi.parsers import source_selection
+
+    data: dict[str, list[dict]] = json.loads(path.read_text(encoding="utf-8"))
+    definitions = source_selection.load()
+
+    # For multi-char text, synthesize constituent entries + last char's related
+    if len(text) > 1:
+        rels = []
+        seen: set[str] = set()
+        # Add last char's related first to build the seen set
+        last_rels = data.get(text[-1], [])
+        seen = {r["char"] for r in last_rels}
+        # Prepend constituent characters
+        for ch in text:
+            if ch not in seen:
+                seen.add(ch)
+                rels.append({"char": ch, "type": "constituent"})
+        rels.extend(last_rels)
+    else:
+        rels = data.get(text, [])
+
+    if not rels:
+        typer.echo(f"\n{text}  (no related entries)\n")
+        return
+
+    _TYPE_TAGS = {
+        "constituent": "◇ char",
+        "more-popular-variant": "▸ common",
+        "less-popular-variant": "◂ rare",
+        "component": "⊃ part",
+        "component-of": "⊂ used in",
+        "phonetic": "♪ sound",
+        "semantic": "≡ meaning",
+        "etymology": "≡ etymology",
+        "in-phrase": "» phrase",
+        "homophone": "♪ homophone",
+    }
+
+    # Header with active definition
+    defn_entry = definitions.get(text)
+    defn_str = "; ".join(defn_entry.definitions) if defn_entry and defn_entry.definitions else ""
+    if defn_str:
+        typer.echo(f"\n{text}  {defn_str}\n")
+    else:
+        typer.echo(f"\n{text}\n")
+    for r in rels:
+        ch = r["char"]
+        rtype = r["type"]
+        tag = _TYPE_TAGS.get(rtype, rtype)
+        extra = ""
+        if rtype in ("in-phrase", "constituent"):
+            # Prefer live definition over baked-in one
+            de = definitions.get(ch)
+            defn = "; ".join(de.definitions) if de and de.definitions else r.get("definition", "")
+            if defn:
+                extra = f"  {defn}"
+        elif rtype in ("homophone", "more-popular-variant", "less-popular-variant"):
+            pinyin = r.get("pinyin", "")
+            if pinyin:
+                extra = f"  {pinyin}"
+        typer.echo(f"  {tag:<15} {ch}{extra}")
+    typer.echo()
+
+
+def _definitions_missing(phrases_only: bool, limit: int) -> None:
+    """List wubi entries with no definition in source_selection.json."""
+    import json
+
+    from triewubi.parsers import (
+        definition_overrides as defov,
+        wubi_dict as wd,
+    )
+
+    wubi_path = DATA / "06" / "wubi.dict.yaml"
+    if not wubi_path.exists():
+        typer.echo(f"Wubi dict not found: {wubi_path}", err=True)
+        raise typer.Exit(1)
+
+    entries = wd.parse(wubi_path)
+    wubi_texts: set[str] = set()
+    for e in entries:
+        if phrases_only and len(e.text) <= 1:
+            continue
+        wubi_texts.add(e.text)
+
+    sel_path = DATA / "source_selection.json"
+    sel_data: dict = {}
+    if sel_path.exists():
+        sel_data = json.loads(sel_path.read_text(encoding="utf-8"))
+    sel_entries = sel_data.get("entries", {})
+    manual_defs = sel_data.get("define", {})
+
+    def_ov = defov.load()
+    ov_replace = def_ov.get("replace", {})
+
+    has_def = set(sel_entries) | set(manual_defs) | set(ov_replace)
+    missing = sorted(wubi_texts - has_def, key=lambda t: (-len(t), t))
+
+    shown = 0
+    for text in missing:
+        if limit and shown >= limit:
+            break
+        typer.echo(text)
+        shown += 1
+
+    n_chars = sum(1 for t in missing if len(t) == 1)
+    n_phrases = sum(1 for t in missing if len(t) > 1)
+    typer.echo(
+        f"\n{len(missing)} missing ({n_chars} chars, {n_phrases} phrases)"
+        f" / {len(wubi_texts)} total"
+    )
 
 
 @app.command()
