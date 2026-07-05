@@ -8,6 +8,11 @@ from triewubi.parsers.makemeahanzi import HanziEntry
 from triewubi.parsers.wb_spelling import SpellingEntry
 from triewubi.parsers.wubi_dict import WubiEntry
 
+# When a branch's subtree holds this many entries or fewer, branches_summary
+# includes the full target list so the UI can show the actual destinations
+# instead of the key's representative radicals.
+BRANCH_TARGET_LIMIT = 8
+
 
 @dataclass(slots=True)
 class TrieEntry:
@@ -75,6 +80,12 @@ class TrieNode:
             total += child.count_reachable()
         return total
 
+    def collect_entries(self) -> list[TrieEntry]:
+        out = list(self.entries)
+        for _, child in sorted(self.children.items()):
+            out.extend(child.collect_entries())
+        return out
+
 
 class WubiTrie:
     def __init__(self, keys: dict[str, KeyInfo] | None = None) -> None:
@@ -117,11 +128,25 @@ class WubiTrie:
         for key, child in sorted(node.children.items()):
             top = child.entries[:3]
             branch_info = describe_branch(prefix, key, keys=self.keys)
+            count = child.count_reachable()
             d: dict = {
-                "count": child.count_reachable(),
+                "count": count,
                 "top": [{"text": e.text, "weight": e.weight} for e in top],
                 "key_info": branch_info,
             }
+            if count <= BRANCH_TARGET_LIMIT:
+                # Dedupe by text: the same char can sit at several codes in
+                # the subtree, but it's one destination visually.
+                seen: set[str] = set()
+                targets = []
+                for e in sorted(
+                    child.collect_entries(), key=lambda e: (-e.weight, e.code)
+                ):
+                    if e.text in seen:
+                        continue
+                    seen.add(e.text)
+                    targets.append(self._target_summary(e))
+                d["targets"] = targets
             if child.live_radicals:
                 # For this branch key, report which of that key's radicals
                 # are live in the subtree
@@ -130,6 +155,24 @@ class WubiTrie:
                     d["live_radicals"] = sorted(live)
             summary[key] = d
         return summary
+
+    def _target_summary(self, e: TrieEntry) -> dict:
+        """Compact description of a reachable entry for branch target display.
+
+        Phrases carry per-character stems (from char_index) so the viz can
+        color the stroke belonging to a specific key position within each
+        character.
+        """
+        d: dict = {"text": e.text, "code": e.code, "stem": e.stem or ""}
+        if len(e.text) > 1:
+            char_stems: dict[str, str] = {}
+            for ch in e.text:
+                ce = self.char_index.get(ch)
+                if ce is not None:
+                    char_stems[ch] = ce.stem or ce.code
+            if char_stems:
+                d["char_stems"] = char_stems
+        return d
 
     def _apply_def_overrides(self, d: dict, text: str) -> dict:
         """Apply definition_overrides to a to_dict() result if loaded."""

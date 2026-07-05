@@ -404,3 +404,41 @@ def test_priority_define_no_source(trie: WubiTrie):
     d = entry.to_dict()
     assert "definition" in d
     assert "famous" in d["definition"].lower()
+
+
+def test_branch_targets_small_subtree(trie: WubiTrie):
+    """Branches with <= 8 reachable entries list their targets exhaustively."""
+    branches = trie.state("ji")["branches"]
+    t = branches["t"]
+    assert t["count"] == 1
+    assert [tg["text"] for tg in t["targets"]] == ["䖢"]
+    assert t["targets"][0]["code"].startswith("jit")
+    assert t["targets"][0]["stem"]
+
+
+def test_branch_targets_deduped(trie: WubiTrie):
+    """The same text at multiple codes in a subtree appears once."""
+    branches = trie.state("ji")["branches"]
+    g = branches["g"]
+    texts = [tg["text"] for tg in g["targets"]]
+    assert len(texts) == len(set(texts))
+    assert "晃" in texts
+
+
+def test_branch_targets_phrase_char_stems(trie: WubiTrie):
+    """Phrase targets carry per-character stems for stroke highlighting."""
+    branches = trie.state("ji")["branches"]
+    found = False
+    for b in branches.values():
+        for tg in b.get("targets", []):
+            if len(tg["text"]) > 1:
+                found = True
+                assert tg["char_stems"], f"phrase {tg['text']} missing char_stems"
+    assert found, "expected at least one phrase target at prefix 'ji'"
+
+
+def test_branch_targets_absent_for_large_subtree(trie: WubiTrie):
+    """Root-level branches (thousands of entries) don't carry targets."""
+    branches = trie.state("")["branches"]
+    for b in branches.values():
+        assert "targets" not in b

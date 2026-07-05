@@ -1548,6 +1548,85 @@ def _radical_strokes_viz(
     return {"char": radical, "strokes": strokes, "bbox": bbox}
 
 
+def _partial_char_strokes(
+    ch: str,
+    stem: str,
+    hl_pos: int,
+    color: str,
+    graphics: dict[str, GraphicsEntry],
+    hanzi: dict[str, HanziEntry],
+) -> list[dict]:
+    """Stroke data for *ch* with only stem position *hl_pos* colored.
+
+    Strokes are assigned across the full stem, then only the highlighted
+    position keeps *color*; every other stroke is gray.
+    """
+    ge = graphics.get(ch)
+    if ge is None:
+        return []
+    he = hanzi.get(ch)
+    ms = he.matches if he else []
+    n = len(ge.strokes)
+    key_indices = list(range(max(len(stem), hl_pos + 1)))
+    assignments = _inherit_neighbors(
+        _assign_strokes_to_keys(ms, key_indices, n, stem=stem)
+    )
+    strokes = []
+    for i, path in enumerate(ge.strokes):
+        a = assignments[i] if i < len(assignments) else None
+        c = color if (a and hl_pos in a) else GRAY
+        strokes.append({"path": path, "color": c})
+    return strokes
+
+
+def _branch_target_viz(
+    target: dict,
+    hl_pos: int,
+    color: str,
+    graphics: dict[str, GraphicsEntry],
+    hanzi: dict[str, HanziEntry],
+) -> dict:
+    """Build viz data for one branch target (single char or phrase).
+
+    *hl_pos* is the global key position the branch letter would occupy
+    (i.e. the length of the typed prefix).  Only strokes belonging to that
+    position are colored; for phrases the position is remapped to the
+    owning character's local stem position via keys_per_char().
+    """
+    text = target.get("text", "")
+    full_code = target.get("code", "")
+    chars: list[dict] = []
+    if len(text) == 1:
+        stem = target.get("stem") or full_code
+        chars.append({
+            "char": text,
+            "strokes": _partial_char_strokes(
+                text, stem, hl_pos, color, graphics, hanzi
+            ),
+        })
+    else:
+        kpc = keys_per_char(text, len(full_code))
+        char_stems = target.get("char_stems") or {}
+        for ci, ch in enumerate(text):
+            key_list = kpc[ci] if ci < len(kpc) else []
+            if hl_pos in key_list:
+                strokes = _partial_char_strokes(
+                    ch,
+                    char_stems.get(ch, ""),
+                    key_list.index(hl_pos),
+                    color,
+                    graphics,
+                    hanzi,
+                )
+            else:
+                ge = graphics.get(ch)
+                strokes = (
+                    [{"path": p, "color": GRAY} for p in ge.strokes] if ge else []
+                )
+            chars.append({"char": ch, "strokes": strokes})
+    return {"text": text, "chars": chars}
+
+
 def build_intermediate_payload(
     trie_state: dict,
     atlas: dict[str, list[RadicalForm]],
@@ -1771,24 +1850,35 @@ def build_intermediate_payload(
         top_text = " ".join(
             (t["text"] if isinstance(t, dict) else t.text) for t in top[:3]
         )
-        ring.append(
-            {
-                "letter": key_letter.upper(),
-                "zone_name": f"{zone_zh} ({zone_en})",
-                "color": color,
-                "count": count,
-                "top_text": top_text,
-                "radicals": ring_radicals,
-                "mnemonic_groups": _mnemonic_groups_viz(
-                    key_letter,
-                    atlas,
-                    color,
-                    ki.zone,
-                    graphics,
-                    mnemonic_items=mnemonic_items,
-                ),
-            }
+        ring_entry = {
+            "letter": key_letter.upper(),
+            "zone_name": f"{zone_zh} ({zone_en})",
+            "color": color,
+            "count": count,
+            "top_text": top_text,
+            "radicals": ring_radicals,
+            "mnemonic_groups": _mnemonic_groups_viz(
+                key_letter,
+                atlas,
+                color,
+                ki.zone,
+                graphics,
+                mnemonic_items=mnemonic_items,
+            ),
+        }
+        # Small subtree: show the actual reachable targets instead of the
+        # key's representative radicals (see WubiTrie.branches_summary).
+        raw_targets = (
+            branch.get("targets")
+            if isinstance(branch, dict)
+            else getattr(branch, "targets", None)
         )
+        if raw_targets:
+            ring_entry["targets"] = [
+                _branch_target_viz(t, next_pos, color, graphics, hanzi)
+                for t in raw_targets
+            ]
+        ring.append(ring_entry)
 
     result: dict = {
         "type": "intermediate",

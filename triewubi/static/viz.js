@@ -439,7 +439,7 @@ function renderIntermediate(data) {
 
     // Ring display — position items in a circle by keyboard location
     const ringEl = document.getElementById('ring-display');
-    ringEl.querySelectorAll('.ring-label, .ring-radical, .ring-count, .ring-sector').forEach(el => el.remove());
+    ringEl.querySelectorAll('.ring-label, .ring-radical, .ring-count, .ring-sector, .ring-target').forEach(el => el.remove());
 
     if (data.ring) {
         const cx = 450, cy = 450, innerRadius = 180;
@@ -503,6 +503,43 @@ function renderIntermediate(data) {
             }
             label.textContent = item.letter;
             ringEl.appendChild(label);
+
+            // Small subtree: show the actual targets along the spoke,
+            // each with only this letter's stroke(s) highlighted. The
+            // list is exhaustive, so no trailing count is needed.
+            if (item.targets && item.targets.length > 0) {
+                for (let ti = 0; ti < item.targets.length; ti++) {
+                    const t = item.targets[ti];
+                    const dist = innerRadius + (ti + 1) * radialStep + 10;
+                    const el = document.createElement('div');
+                    el.className = 'ring-target';
+                    el.style.left = (cx + dist * dx) + 'px';
+                    el.style.top = (cy + dist * dy) + 'px';
+                    el.title = t.text;
+                    // Multi-char targets shrink to share the spoke slot
+                    const per = Math.max(14, Math.min(radSize, Math.floor(64 / t.chars.length)));
+                    for (const chr of t.chars) {
+                        if (chr.strokes && chr.strokes.length > 0) {
+                            const svg = makeSvgStrokes(chr.strokes);
+                            svg.style.width = per + 'px';
+                            svg.style.height = per + 'px';
+                            el.appendChild(svg);
+                        } else {
+                            const span = document.createElement('span');
+                            span.className = 'ring-target-char';
+                            span.textContent = chr.char;
+                            el.appendChild(span);
+                        }
+                    }
+                    el.addEventListener('click', () => {
+                        if (ws && ws.readyState === WebSocket.OPEN) {
+                            ws.send('navigate:' + _lastEpoch + ':' + t.text);
+                        }
+                    });
+                    ringEl.appendChild(el);
+                }
+                continue;
+            }
 
             // Mnemonic cells radiate outward along the ray
             let lastDist = innerRadius;

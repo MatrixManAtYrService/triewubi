@@ -742,3 +742,42 @@ def test_mnemonic_groups_in_legend(hanzi, graphics):
             assert "position" in g
             assert "en" in g
             assert "zh" in g
+
+
+def test_intermediate_ring_targets(trie, hanzi, graphics):
+    """Ring items over small subtrees show targets with only the branch
+    letter's stroke(s) colored."""
+    from triewubi.stroke_viz import build_intermediate_payload
+
+    st = trie.state("ji")
+    payload = build_intermediate_payload(st, {}, graphics, hanzi)
+    t_item = next(i for i in payload["ring"] if i["letter"] == "T")
+    assert t_item["count"] == 1
+    targets = t_item["targets"]
+    assert [t["text"] for t in targets] == ["䖢"]
+    strokes = targets[0]["chars"][0]["strokes"]
+    colored = [s for s in strokes if s["color"] != GRAY]
+    gray = [s for s in strokes if s["color"] == GRAY]
+    assert colored, "branch-letter strokes should be highlighted"
+    assert gray, "strokes for other positions should be gray"
+    assert all(s["color"] == t_item["color"] for s in colored)
+
+
+def test_intermediate_ring_targets_phrase(trie, hanzi, graphics):
+    """Phrase targets highlight only the character owning the branch key."""
+    from triewubi.stroke_viz import build_intermediate_payload
+
+    st = trie.state("ji")
+    payload = build_intermediate_payload(st, {}, graphics, hanzi)
+    for item in payload["ring"]:
+        for t in item.get("targets", []):
+            if len(t["text"]) <= 1:
+                continue
+            highlighted_chars = [
+                c for c in t["chars"]
+                if any(s["color"] == item["color"] for s in c["strokes"])
+            ]
+            # At most one character carries the branch letter's color
+            assert len(highlighted_chars) <= 1
+            return
+    raise AssertionError("expected a phrase target at prefix 'ji'")

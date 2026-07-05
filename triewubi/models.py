@@ -78,11 +78,19 @@ class TopEntry(BaseModel):
     weight: int
 
 
+class BranchTarget(BaseModel):
+    text: str
+    code: str
+    stem: str = ""
+    char_stems: dict[str, str] = {}
+
+
 class BranchInfo(BaseModel):
     count: int
     top: list[TopEntry] = []
     key_info: KeyDetail | None = None
     live_radicals: list[str] | None = None
+    targets: list[BranchTarget] | None = None
 
 
 class CandidateMatch(BaseModel):

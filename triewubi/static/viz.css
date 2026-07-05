@@ -545,6 +545,28 @@ a.char-info-char:hover {
     overflow: visible;
     display: block;
 }
+.ring-target {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    padding: 2px;
+    overflow: visible;
+    cursor: pointer;
+    border-radius: 4px;
+}
+.ring-target:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+.ring-target svg {
+    overflow: visible;
+    display: block;
+}
+.ring-target-char {
+    color: #aaa;
+    font-size: 1.1rem;
+}
 /* --- Mnemonic cell --- */
 .mnemonic-cell {
     position: relative;
