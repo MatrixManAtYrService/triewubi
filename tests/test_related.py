@@ -48,15 +48,12 @@ def test_render_related_empty_no_committed():
     assert render_related(s) == ""
 
 
-def test_render_related_goto_mode_shows_hints():
+def test_render_related_goto_mode_highlights_numbers():
     """In goto mode, numbers are highlighted as jump targets."""
     s = ScreenState(
         committed=[CommittedChar(char="㺃", code="qtak", stem="qtak")]
     )
-    normal = render_related(s, goto_mode=False)
     goto = render_related(s, goto_mode=True)
-    assert "^G goto" in normal
-    assert "Type number to jump" in goto
     assert "[bold yellow]1[/]" in goto
 
 

@@ -236,9 +236,10 @@ class ScreenState(BaseModel):
                 lines.append(f"  ... and {len(self.trie.matches) - 9} more")
             lines.append("")
 
-        # Branches
-        _branch_order = "yuiophjklmnbvcxgfdsaqwert"
-        _branch_rank = {ch: i for i, ch in enumerate(_branch_order)}
+        # Branches — display order shared with the engine
+        from triewubi.engine import BRANCH_ORDER
+
+        _branch_rank = {ch: i for i, ch in enumerate(BRANCH_ORDER)}
         if self.trie.branches:
             lines.append("Next keys:")
             for key in sorted(

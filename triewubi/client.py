@@ -7,10 +7,10 @@ from enum import Enum
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.widgets import Footer, Header, Static
+from textual.widgets import Header, Static
 from websockets.sync.client import connect as ws_connect
 
-from triewubi.keys import MNEMONIC_ITEMS, describe_input
+from triewubi.keys import MNEMONIC_ITEMS
 
 # Lazy-loaded related character data
 _related_data: dict[str, list[dict]] | None = None
@@ -30,15 +30,15 @@ def _get_related() -> dict[str, list[dict]]:
             _related_data = {}
     return _related_data
 
-# Branch display order — clockwise around the ring matching KEY_ANGLES
-_BRANCH_ORDER = "yuiophjklmnbvcxgfdsaqwert"
+# Branch display order — single source of truth lives in the engine
+from triewubi.engine import BRANCH_ORDER as _BRANCH_ORDER
+
 _BRANCH_RANK = {ch: i for i, ch in enumerate(_BRANCH_ORDER)}
 from triewubi.models import (
     CommittedChar,
     InputMeaning,
     KeyMatchDiagnostic,
     ScreenState,
-    SelectionDetail,
     TrieState,
     useful_decomposition,
 )
@@ -49,6 +49,50 @@ import triewubi.logging  # noqa: F401 — ensure structlog is silenced by defaul
 import structlog
 
 log = structlog.get_logger()
+
+
+def _apply_env_to_state(s: ScreenState, env: dict) -> None:
+    """Apply a server state envelope to a ScreenState.
+
+    The server owns browsing state (code buffer + committed chars);
+    the client validates the envelope into pydantic models and adds
+    client-only enrichment (related characters).
+    """
+    s.code = env.get("code", "")
+    s.trie = TrieState.model_validate(env["trie"]) if env.get("trie") else TrieState()
+    s.committed = [
+        CommittedChar(
+            char=item.get("char", ""),
+            code=item.get("code", ""),
+            stem=item.get("stem", "") or "",
+            select_key=item.get("select_key", "") or "",
+            pinyin=item.get("pinyin") or [],
+            definition=item.get("definition") or "",
+            decomposition=item.get("decomposition") or "",
+            etymology=item.get("etymology"),
+            traditional=item.get("traditional"),
+            sources=item.get("sources") or {},
+            related=_get_related().get(item.get("char", ""), []),
+        )
+        for item in env.get("committed", [])
+    ]
+    im = env.get("input_meaning")
+    s.last_input_meaning = InputMeaning.model_validate(im) if im else None
+    s.highlight_key = env.get("highlight_key")
+    s.highlight_index = env.get("highlight_index")
+    # Server-computed enrichment for committed chars
+    colors = env.get("committed_stroke_colors") or []
+    for i, c in enumerate(s.committed):
+        if i < len(colors):
+            c.stroke_colors = colors[i]
+    diags = env.get("committed_match_diagnostics") or []
+    for i, c in enumerate(s.committed):
+        if i < len(diags):
+            c.match_diagnostics = [KeyMatchDiagnostic(**d) for d in diags[i]]
+    annotations = env.get("committed_stroke_annotations") or []
+    for i, c in enumerate(s.committed):
+        if i < len(annotations):
+            c.stroke_annotations = annotations[i]
 
 
 class ExitMode(Enum):
@@ -70,6 +114,10 @@ class CandidateList(Static):
 
 
 class BranchMap(Static):
+    pass
+
+
+class CommandsBar(Static):
     pass
 
 
@@ -258,23 +306,6 @@ def _render_legend_highlight_detail(
         lines.append(f"  [dim]unmatched — showing all {len(ki.radicals)} radicals[/]")
         lines.append(f"  {' '.join(ki.radicals)}")
 
-    # Check for existing override
-    has_existing = False
-    if hl_idx is not None:
-        pos = 0
-        for cc in s.committed:
-            cc_stem = cc.stem or cc.code
-            for sp in range(len(cc_stem)):
-                if pos == hl_idx:
-                    from triewubi.parsers import match_overrides as _mo_mod
-
-                    existing = _mo_mod.load().get(cc.char, {}).get(cc_stem, {}).get(
-                        str(sp)
-                    )
-                    has_existing = existing is not None
-                    break
-                pos += 1
-
     if override_mode == "rule":
         from triewubi.models import MatchRule, RULE_LABELS
 
@@ -282,10 +313,6 @@ def _render_legend_highlight_detail(
         lines.append("[bold]Select rule:[/]")
         for i, rule in enumerate(MatchRule):
             lines.append(f"  [bold]{i + 1}[/]. {RULE_LABELS.get(rule, rule)}")
-        hint = "[dim]Type number · Backspace to go back"
-        if has_existing:
-            hint += " · Ctrl-D clear override"
-        lines.append(hint + "[/]")
     elif override_mode == "radical":
         lines.append("")
         lines.append("[bold]Select radical by number:[/]")
@@ -297,33 +324,14 @@ def _render_legend_highlight_detail(
                 lines.append(f"  [bold reverse]{num}[/]. {rad} [dim]…[/]")
             else:
                 lines.append(f"  [bold]{num}[/]. {rad}")
-        hint = "[dim]Type number · Backspace to cancel"
-        if has_existing:
-            hint += " · Ctrl-D clear override"
-        lines.append(hint + "[/]")
     elif override_mode == "strokes":
         stroke_map = override_stroke_map or []
-        total = len(stroke_map)
         lines.append("")
         lines.append(f"[bold]Radical:[/] {override_radical}")
         for i, row_val in enumerate(stroke_map):
             marker = "▸" if i == override_active_row else " "
             cursor = "▌" if i == override_active_row else ""
             lines.append(f"  {marker} stroke {i + 1}: {row_val}{cursor}")
-        if override_active_row < total - 1:
-            prompt = "Enter for next"
-        else:
-            prompt = "Enter to save"
-        hint = f"[dim]comma-delimited char strokes · {prompt} · Backspace back"
-        if has_existing:
-            hint += " · Ctrl-D clear"
-        lines.append(hint + "[/]")
-    else:
-        lines.append("")
-        hints = ["Shift+letter to highlight", "Enter to edit", "Esc to clear"]
-        if has_existing:
-            hints.append("Ctrl-D clear override")
-        lines.append(f"[dim]{' · '.join(hints)}[/]")
     return "\n".join(lines)
 
 
@@ -331,7 +339,7 @@ def _render_delete_mode(items: list[dict]) -> str:
     """Numbered list of deletable overrides."""
     if not items:
         return "[dim]No overrides to delete.[/]"
-    lines: list[str] = ["[bold]Delete which override?[/] [dim](Esc to cancel)[/]\n"]
+    lines: list[str] = ["[bold]Delete which override?[/]\n"]
     current_char = ""
     for item in items:
         if item["char"] != current_char:
@@ -347,7 +355,7 @@ def _render_replace_mode(items: list[dict]) -> str:
     """Numbered list of editable fields."""
     if not items:
         return "[dim]No fields to edit.[/]"
-    lines: list[str] = ["[bold]Edit which field?[/] [dim](Esc to cancel)[/]\n"]
+    lines: list[str] = ["[bold]Edit which field?[/]\n"]
     current_char = ""
     for item in items:
         if item["char"] != current_char:
@@ -365,8 +373,6 @@ def _render_text_input(field: str, char: str, buffer: str) -> str:
     lines: list[str] = [
         f"[bold]New {label} for {char}:[/]",
         f"> {buffer}[dim]▌[/]",
-        "",
-        "[dim]Enter save · Esc cancel[/]",
     ]
     return "\n".join(lines)
 
@@ -479,10 +485,6 @@ def render_related(s: ScreenState, goto_mode: bool = False) -> str:
             line = f"[dim]{num}.[/] [bold]{ch}[/]  {tag}"
         lines.append(line)
 
-    if goto_mode:
-        lines.append(f"\n[bold yellow]Type number to jump · Esc cancel[/]")
-    else:
-        lines.append(f"\n[dim]^G goto related[/]")
     return "\n".join(lines)
 
 
@@ -559,13 +561,21 @@ class WubinspectApp(App):
         overflow-y: auto;
     }
 
+    #commands {
+        dock: bottom;
+        height: auto;
+        max-height: 3;
+        padding: 0 1;
+        background: $surface;
+    }
+
     """
 
     BINDINGS = [
-        Binding("ctrl+c", "quit_buffer", "print buffer", priority=True),
-        Binding("ctrl+q", "quit_screen", "print screen", priority=True),
-        Binding("ctrl+j", "quit_json", "print json", priority=True),
-        Binding("ctrl+b", "open_viz", "", priority=True),
+        Binding("ctrl+c", "quit_buffer", "print buffer", priority=True, show=False),
+        Binding("ctrl+q", "quit_screen", "print screen", priority=True, show=False),
+        Binding("ctrl+j", "quit_json", "print json", priority=True, show=False),
+        Binding("ctrl+b", "open_viz", "", priority=True, show=False),
     ]
 
     # Version switching: Ctrl+W then 1/2/3
@@ -592,7 +602,7 @@ class WubinspectApp(App):
         self._override_stroke_map: list[str] = []  # one input per radical stroke
         self._override_active_row: int = 0  # which radical stroke row is being edited
         self._override_pending_digit: str = ""  # first digit when 10+ candidates
-        self._radical_stroke_counts: dict[str, int] = {}  # from server
+        self._server_commands: list = []  # hotkey legend from the engine
         self._goto_mode: bool = False  # vimium-style jump to related char
         # Unified delete / replace / text-input modes
         self._delete_mode: bool = False
@@ -612,19 +622,11 @@ class WubinspectApp(App):
         yield InputMeaningWidget("", id="input-meaning")
         yield CandidateList("[dim]Type a-y to begin...[/]", id="candidates")
         yield BranchMap("", id="branches")
-        yield Footer()
+        yield CommandsBar("", id="commands")
 
     def on_mount(self) -> None:
         self.title = "triewubi"
         self.sub_title = f"Wubi {self._current_version} trie browser"
-        # Set viz URL as the ctrl+b binding description so it shows in the footer
-        bindings = self._bindings.key_to_bindings.get("ctrl+b", [])
-        for i, b in enumerate(bindings):
-            if b.action == "open_viz":
-                bindings[i] = Binding(
-                    b.key, b.action, self._viz_url, priority=b.priority, show=True
-                )
-                break
         self._connect()
 
     def action_open_viz(self) -> None:
@@ -682,149 +684,56 @@ class WubinspectApp(App):
                 log.exception("drain_push_error")
 
     def _handle_server_push(self, msg: dict) -> None:
-        """Handle a server-pushed message (navigate or keystroke from browser)."""
+        """Handle a server-pushed state change (browser-originated)."""
         msg_type = msg.get("type")
         msg_version = msg.get("version")
-        if msg_type == "navigate":
-            resolved = msg.get("resolved", [])
-            code = msg.get("code", "")
-            trie_state = msg.get("trie_state")
-            self._apply_navigation(resolved, code=code, trie_state=trie_state)
+        if msg_type == "state":
+            # Close TUI-local modal UIs, but do NOT touch highlight/edit
+            # state — that arrives in the envelope (a browser may have
+            # set it, and it must render here)
+            self._exit_local_modes()
+            self._apply_server_state(msg.get("state"))
             if msg_version and msg_version != self._current_version:
                 self._switch_version(msg_version, preserve_state=True)
-        elif msg_type == "keystroke":
-            if msg_version and msg_version != self._current_version:
-                return
-            key = msg.get("key", "")
-            self._apply_remote_keystroke(key)
 
-    def _apply_navigation(
-        self,
-        resolved: list[dict],
-        code: str = "",
-        trie_state: dict | None = None,
-    ) -> None:
-        """Apply a browser-initiated navigation.
-
-        The server has already set its buffer, so we just update local
-        state — no _send() call needed.
-        """
-        self._clear_highlight()
-        self._exit_override_mode()
-        self.screen_state.committed.clear()
-        self.screen_state.code = ""
-        self.screen_state.last_input_meaning = None
-        self.screen_state.trie = TrieState()
-        # Build committed chars from resolved items
-        for item in resolved:
-            ch = item["char"]
-            self.screen_state.committed.append(
-                CommittedChar(
-                    char=ch,
-                    code=item["code"],
-                    stem=item.get("stem", ""),
-                    select_key=item.get("select_key", ""),
-                    pinyin=item.get("pinyin", []),
-                    definition=item.get("definition", ""),
-                    decomposition=item.get("decomposition", ""),
-                    etymology=item.get("etymology"),
-                    traditional=item.get("traditional"),
-                    sources=item.get("sources", {}),
-                    related=_get_related().get(ch, []),
-                )
-            )
-            im = item.get("input_meaning")
-            if im:
-                self.screen_state.last_input_meaning = InputMeaning.model_validate(im)
-        # Apply intermediate code and trie state if provided
-        if code:
-            self.screen_state.code = code
-        if trie_state is not None:
-            self.screen_state.trie = TrieState.model_validate(trie_state)
+    def _apply_server_state(self, env: dict | None) -> None:
+        """Apply a state envelope from the server and refresh."""
+        if not env:
+            return
+        _apply_env_to_state(self.screen_state, env)
+        # Mirror the engine's override-editor state for the renderers
+        self._override_mode = env.get("edit_mode", "")
+        self._override_radical = env.get("edit_radical")
+        self._override_stroke_map = list(env.get("edit_stroke_rows", []))
+        self._override_active_row = env.get("edit_active_row", 0)
+        self._override_pending_digit = env.get("edit_pending_digit", "")
+        self._server_commands = env.get("commands") or []
+        for err in env.get("effect_errors") or []:
+            log.warning("effect_error", error=err)
         self._refresh_display()
-
-    def _apply_remote_keystroke(self, key: str) -> None:
-        """Apply a keystroke that originated from the browser."""
-        if key == "backspace":
-            self._clear_highlight()
-            self._do_backspace()
-            return
-        if key in "123456789":
-            idx = int(key) - 1
-            if self.screen_state.trie.matches:
-                self._clear_highlight()
-                self._select(idx, select_key=key)
-            return
-        if key == "space" or key == "enter":
-            if self.screen_state.trie.matches:
-                self._clear_highlight()
-                self._select(0)
-            return
-        if len(key) == 1 and key.isalpha():
-            if self._input_locked:
-                return
-            ch = key.lower()
-            self._clear_highlight()
-            self.screen_state.last_input_meaning = None
-            self.screen_state.code += ch
-            result = self._send(ch)
-            self._update_trie(result)
-            self._try_auto_commit(ch)
-            self._refresh_display()
 
     def _load_initial_state(self) -> None:
-        result = self._send("reset")
-        self._update_trie(result)
-        self._refresh_display()
+        # Query without mutating: the shared session may already hold
+        # state built by a browser before the TUI attached.
+        self._apply_server_state(self._send("state"))
 
     def _sync_after_version_switch(self) -> None:
-        """After cross-version navigate, sync server buffer with local state."""
-        if self.screen_state.code:
-            self._replay_code(self.screen_state.code)
-        else:
-            result = self._send("reset")
-            self._update_trie(result)
-        if self.screen_state.committed:
-            self._send_commit()
-        self._refresh_display()
+        """After cross-version navigate, adopt the new version's session."""
+        self._apply_server_state(self._send("state"))
 
     def _restore_init(self) -> None:
         if not self._ws or not self._init:
             return
         if _is_wubi_keys(self._init):
-            # Broadcast committed state first (also resets server trie),
-            # then replay keystrokes to navigate to the init position.
-            self._send_commit()
-            result = None
+            # Replay keystrokes to navigate to the init position
+            self._send("reset")
+            env = None
             for ch in self._init:
-                self.screen_state.code += ch
-                result = self._send(ch)
-            self._update_trie(result)
-            self._init = None
-            self._refresh_display()
-            return
-        resp = self._send(f"resolve:{self._init}")
-        resolved = resp.get("resolved", []) if resp else []
-        for item in resolved:
-            ch = item["char"]
-            self.screen_state.committed.append(
-                CommittedChar(
-                    char=ch,
-                    code=item["code"],
-                    stem=item.get("stem", ""),
-                    select_key=item.get("select_key", ""),
-                    definition=item.get("definition", ""),
-                    sources=item.get("sources", {}),
-                    related=_get_related().get(ch, []),
-                )
-            )
-            # Preserve input meaning from the last resolved item
-            im = item.get("input_meaning")
-            if im:
-                self.screen_state.last_input_meaning = InputMeaning.model_validate(im)
-        self._send_commit()
+                env = self._send(ch)
+            self._apply_server_state(env)
+        else:
+            self._apply_server_state(self._send(f"navigate:{self._init}"))
         self._init = None
-        self._refresh_display()
 
     def _show_error(self, msg: str) -> None:
         self.query_one("#candidates", CandidateList).update(
@@ -852,6 +761,60 @@ class WubinspectApp(App):
 
         ver = VERSIONS.get(self._current_version)
         return ver["keys"] if ver else KEYS
+
+    def _compute_commands(self) -> list[tuple[str, str]]:
+        """Return available commands for the current state."""
+        s = self.screen_state
+
+        if self._version_mode:
+            return [("1", "86"), ("2", "98"), ("3", "06"), ("any", "cancel")]
+
+        if self._text_input_mode:
+            return [("Enter", "save"), ("Esc", "cancel"), ("\u232b", "delete char")]
+
+        if self._delete_mode:
+            return [("1-9", "delete"), ("Esc", "cancel")]
+
+        if self._replace_mode:
+            return [("1-9", "edit"), ("Esc", "cancel")]
+
+        if self._goto_mode:
+            return [("1-9", "jump"), ("Esc", "cancel")]
+
+        # Engine-owned states (browse, highlight, override editing):
+        # the shared legend comes from the server envelope; the TUI
+        # appends its local-only commands.
+        cmds: list[tuple[str, str]] = [
+            (k, d) for k, d in (self._server_commands or [])
+        ]
+
+        if self._override_mode:
+            return cmds
+
+        if self._in_committed_view:
+            if not s.highlight_key:
+                cmds.append(("^R", "replace"))
+                if self._build_delete_items():
+                    cmds.append(("^D", "delete"))
+                cmds.extend([("^G", "related"), ("^W", "version")])
+        elif not s.code:
+            cmds.append(("^W", "version"))
+
+        return cmds
+
+    def _render_commands(self) -> str:
+        """Format current commands as Rich markup with quit row below."""
+        cmds = self._compute_commands()
+        parts = [f"[bold yellow]{key}[/] [dim]{desc}[/]" for key, desc in cmds]
+        line1 = "  ".join(parts)
+        quit_cmds = [
+            ("^C", "print buffer"),
+            ("^Q", "print screen"),
+            ("^J", "print json"),
+        ]
+        quit_parts = [f"[bold yellow]{k}[/] [dim]{d}[/]" for k, d in quit_cmds]
+        line2 = "  ".join(quit_parts)
+        return f"{line1}\n{line2}"
 
     def _refresh_display(self) -> None:
         s = self.screen_state
@@ -888,152 +851,7 @@ class WubinspectApp(App):
         if not branches and self._in_committed_view:
             branches = render_related(s, goto_mode=self._goto_mode)
         self.query_one("#branches", BranchMap).update(branches)
-
-    def _update_trie(self, data: dict | None) -> None:
-        if data:
-            self.screen_state.trie = TrieState.model_validate(data)
-        else:
-            self.screen_state.trie = TrieState()
-
-    def _send_commit(self) -> None:
-        """Send current committed state to server for viz broadcast."""
-        if not self._ws:
-            return
-        committed = _committed_dicts(self.screen_state.committed)
-        log.info("send_commit", committed=committed)
-        # commit: acts like reset but also broadcasts to viz clients
-        result = self._send(f"commit:{json.dumps(committed)}")
-        # Apply stroke colors and match diagnostics from server response
-        if result and "committed_stroke_colors" in result:
-            colors = result["committed_stroke_colors"]
-            for i, c in enumerate(self.screen_state.committed):
-                if i < len(colors):
-                    c.stroke_colors = colors[i]
-        if result and "committed_match_diagnostics" in result:
-            diags = result["committed_match_diagnostics"]
-            for i, c in enumerate(self.screen_state.committed):
-                if i < len(diags):
-                    c.match_diagnostics = [KeyMatchDiagnostic(**d) for d in diags[i]]
-        if result and "committed_stroke_annotations" in result:
-            annotations = result["committed_stroke_annotations"]
-            for i, c in enumerate(self.screen_state.committed):
-                if i < len(annotations):
-                    c.stroke_annotations = annotations[i]
-
-    def _select(self, index: int, select_key: str = "") -> None:
-        matches = self.screen_state.trie.matches
-        log.info(
-            "select",
-            index=index,
-            select_key=select_key,
-            num_matches=len(matches),
-            code=self.screen_state.code,
-        )
-        if index < len(matches):
-            m = matches[index]
-            # Use stem for input meaning so key info matches stroke coloring
-            effective_code = m.stem or self.screen_state.code
-            # Prefer the server's input_meaning if it has live_radicals
-            # (narrowed to the specific matched character)
-            trie_im = self.screen_state.trie.input_meaning
-            if (
-                len(matches) == 1
-                and trie_im.keys
-                and any(k.live_radicals is not None for k in trie_im.keys)
-            ):
-                self.screen_state.last_input_meaning = trie_im
-            else:
-                self.screen_state.last_input_meaning = InputMeaning.model_validate(
-                    describe_input(effective_code)
-                )
-            # When digit-selecting from multiple candidates, record the selection
-            if select_key and len(matches) > 1:
-                self.screen_state.last_input_meaning.selection = SelectionDetail(
-                    select_key=select_key,
-                    candidates=[cm.text for cm in matches[:9]],
-                    selected_index=index,
-                )
-            self.screen_state.committed.append(
-                CommittedChar(
-                    char=m.text,
-                    code=self.screen_state.code,
-                    stem=m.stem or "",
-                    select_key=select_key,
-                    pinyin=m.pinyin,
-                    definition=m.definition or "",
-                    decomposition=m.decomposition or "",
-                    etymology=m.etymology,
-                    traditional=m.traditional,
-                    sources=m.sources,
-                    related=_get_related().get(m.text, []),
-                )
-            )
-            self.screen_state.code = ""
-            self.screen_state.trie = TrieState()
-            self.screen_state.highlight_key = None
-            self._send_commit()
-            self._refresh_display()
-
-    def _try_auto_commit(self, last_key: str) -> None:
-        """Auto-commit when the code is fully determined or on dead-end."""
-        s = self.screen_state
-        log.debug(
-            "try_auto_commit",
-            last_key=last_key,
-            code=s.code,
-            matches=len(s.trie.matches),
-            branches=len(s.trie.branches),
-            reachable=s.trie.total_reachable,
-        )
-        if s.trie.matches and not s.trie.branches:
-            # Fully specified — no further branches, commit top candidate
-            self._select(0)
-        elif s.trie.total_reachable == 0 and len(s.code) > 1:
-            # Dead end — roll back last key, commit previous match, replay
-            s.code = s.code[:-1]
-            self._replay_code(s.code)
-            if s.trie.matches:
-                self._select(0)
-            # Start new code with the key that caused the dead end
-            s.code = last_key
-            result = self._send(last_key)
-            self._update_trie(result)
-            # New code might also auto-commit
-            self._try_auto_commit(last_key)
-
-    def _replay_code(self, code: str) -> None:
-        self._send("reset")
-        result = None
-        for ch in code:
-            result = self._send(ch)
-        self._update_trie(result)
-
-    def _do_backspace(self) -> None:
-        s = self.screen_state
-        if s.code:
-            s.code = s.code[:-1]
-            if s.code:
-                self._replay_code(s.code)
-            else:
-                result = self._send("reset")
-                self._update_trie(result)
-        elif s.committed:
-            last = s.committed.pop()
-            # Notify viz about the updated committed list
-            self._send_commit()
-            # If digit-selected, restore full code (undo the selection).
-            # Otherwise restore code minus last letter (undo the keystroke).
-            s.code = last.code if last.select_key else last.code[:-1]
-            if s.code:
-                # Replay remaining keys (buffer was reset by commit msg)
-                result = None
-                for ch in s.code:
-                    result = self._send(ch)
-                self._update_trie(result)
-            else:
-                result = self._send("reset")
-                self._update_trie(result)
-        self._refresh_display()
+        self.query_one("#commands", CommandsBar).update(self._render_commands())
 
     def action_quit_buffer(self) -> None:
         self.exit_mode = ExitMode.BUFFER
@@ -1078,103 +896,17 @@ class WubinspectApp(App):
             return []
         return self._sorted_branches()
 
-    def _clear_highlight(self) -> None:
-        self.screen_state.highlight_key = None
-        self.screen_state.highlight_index = None
+    def _exit_local_modes(self) -> None:
+        """Close TUI-local modal UIs.
+
+        Highlight and override-edit state live in the server Session
+        now — only the local goto/delete/replace/text-input modes are
+        the TUI's to clear.
+        """
         self._goto_mode = False
-        self._exit_override_mode()
         self._exit_delete_mode()
         self._exit_replace_mode()
         self._exit_text_input()
-
-    def _send_highlight(self) -> None:
-        """Notify server of the current highlight for viz broadcast."""
-        key = self.screen_state.highlight_key or ""
-        if not self._ws:
-            return
-        if self._in_committed_view:
-            idx = self.screen_state.highlight_index
-            if key and idx is not None:
-                resp = self._send(f"legend_highlight:{key}:{idx}")
-                if resp and "radical_stroke_counts" in resp:
-                    self._radical_stroke_counts = resp["radical_stroke_counts"]
-            else:
-                self._send("legend_highlight:")
-                self._radical_stroke_counts = {}
-        else:
-            self._ws.send(f"preview:{key}")
-
-    def _set_highlight(self, key: str) -> None:
-        """Set highlight to a specific key letter.
-
-        In committed view, pressing the same key cycles through all
-        occurrences of that key (e.g. H at positions 0 and 2 in stem
-        "hdhd"), then clears the highlight on the next press.
-        """
-        keys = self._highlightable_keys()
-        if key not in keys:
-            return
-        s = self.screen_state
-        if self._in_committed_view:
-            # Find all indices where this key appears
-            occurrences = [i for i, k in enumerate(keys) if k == key]
-            if s.highlight_key == key and s.highlight_index is not None:
-                # Already highlighting this key — advance to next occurrence
-                try:
-                    cur_pos = occurrences.index(s.highlight_index)
-                    next_pos = cur_pos + 1
-                except ValueError:
-                    next_pos = 0
-                if next_pos >= len(occurrences):
-                    # Cycled through all — clear
-                    s.highlight_key = None
-                    s.highlight_index = None
-                else:
-                    s.highlight_index = occurrences[next_pos]
-                    s.highlight_key = key
-            else:
-                # First press of this key — highlight first occurrence
-                s.highlight_key = key
-                s.highlight_index = occurrences[0]
-        else:
-            # Branch preview mode — keys are unique, no cycling needed
-            idx = keys.index(key)
-            if s.highlight_key == key:
-                s.highlight_key = None
-                s.highlight_index = None
-            else:
-                s.highlight_key = key
-                s.highlight_index = idx
-        self._send_highlight()
-        self._refresh_display()
-
-    def _cycle_highlight(self, delta: int) -> None:
-        """Move highlight by delta (+1 forward, -1 backward)."""
-        keys = self._highlightable_keys()
-        if not keys:
-            return
-        s = self.screen_state
-        if s.highlight_index is None or s.highlight_index >= len(keys):
-            idx = 0 if delta > 0 else len(keys) - 1
-        else:
-            idx = (s.highlight_index + delta) % len(keys)
-        s.highlight_index = idx
-        s.highlight_key = keys[idx]
-        self._send_highlight()
-        self._refresh_display()
-
-    def _commit_preview(self) -> None:
-        """Commit the highlighted key as an actual keystroke (intermediate view only)."""
-        key = self.screen_state.highlight_key
-        if not key or self._in_committed_view:
-            return
-        self._clear_highlight()
-        self.screen_state.last_input_meaning = None
-        self.screen_state.code += key
-        result = self._send(key)
-        self._update_trie(result)
-        self._try_auto_commit(key)
-        self._refresh_display()
 
     def _jump_to_related(self, index: int) -> None:
         """Jump to a related character by index (0-based)."""
@@ -1184,46 +916,8 @@ class WubinspectApp(App):
         if index >= len(rels) or index >= 9:
             return
         target = rels[index]["char"]
-        # Clear everything and resolve the target character
-        self._clear_highlight()
-        self.screen_state.committed.clear()
-        self.screen_state.code = ""
-        self.screen_state.last_input_meaning = None
-        self.screen_state.trie = TrieState()
-        # Resolve the target char via the server
-        resp = self._send(f"resolve:{target}")
-        if resp:
-            resolved = resp.get("resolved", [])
-            for item in resolved:
-                ch = item["char"]
-                self.screen_state.committed.append(
-                    CommittedChar(
-                        char=ch,
-                        code=item["code"],
-                        stem=item.get("stem", ""),
-                        select_key=item.get("select_key", ""),
-                        pinyin=item.get("pinyin", []),
-                        definition=item.get("definition", ""),
-                        decomposition=item.get("decomposition", ""),
-                        etymology=item.get("etymology"),
-                        traditional=item.get("traditional"),
-                        sources=item.get("sources", {}),
-                        related=_get_related().get(ch, []),
-                    )
-                )
-                im = item.get("input_meaning")
-                if im:
-                    self.screen_state.last_input_meaning = InputMeaning.model_validate(im)
-            self._send_commit()
-        self._refresh_display()
-
-    def _exit_override_mode(self) -> None:
-        self._override_mode = ""
-        self._override_radical = None
-        self._override_stroke_map = []
-        self._override_active_row = 0
-        self._override_pending_digit = ""
-        self._send_override_state()
+        self._exit_local_modes()
+        self._apply_server_state(self._send(f"navigate:{target}"))
 
     def _exit_delete_mode(self) -> None:
         self._delete_mode = False
@@ -1448,132 +1142,14 @@ class WubinspectApp(App):
                     pos += len(indices)
         return None
 
-    def _select_radical(self, rad: str) -> None:
-        """Transition from radical selection to stroke mapping for the given radical."""
-        self._override_radical = rad
-        self._override_mode = "strokes"
-        n_strokes = self._radical_stroke_counts.get(rad, 4)
-        n_strokes = max(n_strokes, 1)
-        self._override_stroke_map = [""] * n_strokes
-        self._override_active_row = 0
-        self._override_pending_digit = ""
-        self._send_override_state()
-
-    def _send_override_state(self) -> None:
-        """Push current override editing state to server for browser mirroring."""
-        if not self._ws or not self._in_committed_view:
-            return
-        state = {
-            "mode": self._override_mode,
-            "selected_radical": self._override_radical,
-            "active_stroke": self._override_active_row,
-            "stroke_inputs": list(self._override_stroke_map),
-            "pending_digit": self._override_pending_digit,
-        }
-        self._ws.send(f"override_state:{json.dumps(state)}")
-
-    def _clear_current_override(self) -> None:
-        """Clear the override at the currently highlighted position."""
-        hl_idx = self.screen_state.highlight_index
-        if hl_idx is None:
-            return
-        meaning = self.screen_state.last_input_meaning
-        if not meaning or hl_idx >= len(meaning.keys):
-            return
-        # Walk committed chars' stems to find char/stem/position
-        pos = 0
-        char = ""
-        stem = ""
-        stem_pos = 0
-        for cc in self.screen_state.committed:
-            cc_stem = cc.stem or cc.code
-            for sp in range(len(cc_stem)):
-                if pos == hl_idx:
-                    char = cc.char
-                    stem = cc_stem
-                    stem_pos = sp
-                    break
-                pos += 1
-            if char:
-                break
-        if not char or not stem:
-            return
-        msg = json.dumps(
-            {"char": char, "stem": stem, "position": stem_pos}
-        )
-        if self._ws:
-            self._ws.send(f"clear_override:{msg}")
-            # Read response
-            resp = self._ws.recv()
-            log.debug("clear_override_resp", resp=resp)
-        self._exit_override_mode()
-        self._resend_after_override()
-
     def _resend_after_override(self) -> None:
-        """After save/clear, re-send commit and highlight to refresh everything."""
-        self._send_commit()
-        self._send_highlight()
-        self._refresh_display()
+        """After a raw save/clear message, refresh server state.
 
-    def _save_override(self) -> None:
-        """Send the override to the server."""
-        hl = self.screen_state.highlight_key
-        hl_idx = self.screen_state.highlight_index
-        if not hl or hl_idx is None or not self._override_radical:
-            return
-        meaning = self.screen_state.last_input_meaning
-        if not meaning or hl_idx >= len(meaning.keys):
-            return
-        target_idx = hl_idx
-
-        # Build stroke_map from per-row inputs (comma-delimited, 1-indexed)
-        stroke_map: list[list[int]] | None = None
-        rows = list(self._override_stroke_map)
-        # Strip trailing empty rows
-        while rows and not rows[-1].strip():
-            rows.pop()
-        if rows:
-            stroke_map = []
-            for row_val in rows:
-                nums = re.split(r"[,\s]+", row_val.strip())
-                # Convert 1-indexed → 0-indexed
-                indices = sorted(
-                    {int(n) - 1 for n in nums if n.isdigit() and int(n) >= 1}
-                )
-                stroke_map.append(indices)
-
-        # Walk committed chars' stems to map key index → (char, stem, stem_pos)
-        pos = 0
-        char = ""
-        stem = ""
-        stem_pos = 0
-        for cc in self.screen_state.committed:
-            cc_stem = cc.stem or cc.code
-            for sp in range(len(cc_stem)):
-                if pos == target_idx:
-                    char = cc.char
-                    stem = cc_stem
-                    stem_pos = sp
-                    break
-                pos += 1
-            if char:
-                break
-
-        if not char or not stem:
-            return
-
-        msg = json.dumps(
-            {
-                "char": char,
-                "stem": stem,
-                "position": stem_pos,
-                "radical": self._override_radical,
-                "stroke_map": stroke_map,
-            }
-        )
-        self._send(f"save_override:{msg}")
-        self._exit_override_mode()
-        self._resend_after_override()
+        refresh forces the server to recompute stroke-color enrichment
+        (an override save changes colors without changing the committed
+        list) and rebroadcasts to browsers.
+        """
+        self._apply_server_state(self._send("refresh"))
 
     def _switch_version(self, new_version: str, preserve_state: bool = False) -> None:
         """Switch to a different Wubi version.
@@ -1615,13 +1191,6 @@ class WubinspectApp(App):
         self._connect()
         # Update UI
         self.sub_title = f"Wubi {new_version} trie browser"
-        bindings = self._bindings.key_to_bindings.get("ctrl+b", [])
-        for i, b in enumerate(bindings):
-            if b.action == "open_viz":
-                bindings[i] = Binding(
-                    b.key, b.action, self._viz_url, priority=b.priority, show=True
-                )
-                break
 
     def on_key(self, event) -> None:
         key = event.key
@@ -1644,6 +1213,7 @@ class WubinspectApp(App):
                 "[bold]Switch version:[/]  1=86  2=98  3=06"
                 f"\n\n[dim]Current: Wubi {self._current_version}[/]"
             )
+            self.query_one("#commands", CommandsBar).update(self._render_commands())
             event.prevent_default()
             return
 
@@ -1707,18 +1277,17 @@ class WubinspectApp(App):
                         self._text_input_buffer = item.get("current", "")
                         self._refresh_display()
                     elif item["type"] == "stroke":
-                        # Set highlight to the key position, enter radical selection
+                        # Open the override editor at this key position
+                        # (atomic edit: message — same path as a browser
+                        # legend click)
                         self._exit_replace_mode()
-                        # Find the legend index for this char/position
                         hl_idx = self._find_legend_index(
                             item["char"], item["position"]
                         )
                         if hl_idx is not None:
-                            self.screen_state.highlight_key = item["key_letter"]
-                            self.screen_state.highlight_index = hl_idx
-                            self._send_highlight()
-                            self._override_mode = "radical"
-                            self._send_override_state()
+                            self._apply_server_state(
+                                self._send(f"edit:{item['key_letter']}:{hl_idx}")
+                            )
                         self._refresh_display()
                 event.prevent_default()
                 return
@@ -1727,141 +1296,23 @@ class WubinspectApp(App):
 
         # Override editing mode intercepts all keys
         if self._override_mode:
-            # Ctrl-D clears existing override from any editing state
+            # The editor state machine lives in the server Session —
+            # forward edit keys verbatim, swallow everything else so the
+            # modal capture feel is preserved.
             if key == "ctrl+d":
-                self._clear_current_override()
-                event.prevent_default()
-                return
-            if key == "escape":
-                if self._override_mode in ("strokes", "rule"):
-                    self._override_mode = "radical"
-                    self._override_stroke_map = []
-                    self._override_active_row = 0
-                else:
-                    self._exit_override_mode()
-                self._send_override_state()
-                self._refresh_display()
-                event.prevent_default()
-                return
-            if self._override_mode == "radical":
-                hl = self.screen_state.highlight_key
-                ki = self._active_keys().get(hl) if hl else None
-                if key == "backspace":
-                    if self._override_pending_digit:
-                        # Cancel pending digit, stay in radical mode
-                        self._override_pending_digit = ""
-                        self._send_override_state()
-                        self._refresh_display()
-                    else:
-                        self._exit_override_mode()
-                        self._refresh_display()
-                    event.prevent_default()
-                    return
-                if ki and key == "enter" and self._override_pending_digit:
-                    # Confirm pending digit as single-digit selection
-                    idx = int(self._override_pending_digit) - 1
-                    self._override_pending_digit = ""
-                    if idx < len(ki.radicals):
-                        self._select_radical(ki.radicals[idx])
-                    self._refresh_display()
-                    event.prevent_default()
-                    return
-                if ki and key == "0":
-                    if self._override_pending_digit:
-                        # e.g. "1" then "0" → select radical 10
-                        idx = int(self._override_pending_digit + "0") - 1
-                        self._override_pending_digit = ""
-                        if idx < len(ki.radicals):
-                            self._select_radical(ki.radicals[idx])
-                    else:
-                        # Enter rule selection sub-menu
-                        self._override_mode = "rule"
-                        self._send_override_state()
-                    self._refresh_display()
-                    event.prevent_default()
-                    return
-                if ki and key in "123456789":
-                    if self._override_pending_digit:
-                        # Second digit: combine with pending for two-digit index
-                        idx = int(self._override_pending_digit + key) - 1
-                        self._override_pending_digit = ""
-                        if idx < len(ki.radicals):
-                            self._select_radical(ki.radicals[idx])
-                        self._refresh_display()
-                    elif len(ki.radicals) >= 10:
-                        # 10+ candidates: first digit is pending
-                        self._override_pending_digit = key
-                        self._send_override_state()
-                        self._refresh_display()
-                    else:
-                        # <10 candidates: select immediately
-                        idx = int(key) - 1
-                        if idx < len(ki.radicals):
-                            self._select_radical(ki.radicals[idx])
-                        self._refresh_display()
-                event.prevent_default()
-                return
-            if self._override_mode == "rule":
-                from triewubi.models import MatchRule
-
-                _rules = list(MatchRule)
-                if key == "backspace":
-                    self._override_mode = "radical"
-                    self._send_override_state()
-                    self._refresh_display()
-                    event.prevent_default()
-                    return
-                if key in "123456789":
-                    idx = int(key) - 1
-                    if idx < len(_rules):
-                        self._override_radical = _rules[idx].value
-                        self._save_override()
-                event.prevent_default()
-                return
-            if self._override_mode == "strokes":
-                total = len(self._override_stroke_map)
-                cur_row = self._override_stroke_map[self._override_active_row]
-                if key == "enter":
-                    if self._override_active_row < total - 1:
-                        # Advance to next radical stroke
-                        self._override_active_row += 1
-                        self._send_override_state()
-                        self._refresh_display()
-                    else:
-                        # Last stroke — save
-                        self._save_override()
-                    event.prevent_default()
-                    return
-                if key == "backspace":
-                    if cur_row:
-                        # Delete last char of input
-                        self._override_stroke_map[
-                            self._override_active_row
-                        ] = cur_row[:-1]
-                        self._send_override_state()
-                        self._refresh_display()
-                    elif self._override_active_row > 0:
-                        # Go back to previous radical stroke
-                        self._override_active_row -= 1
-                        self._send_override_state()
-                        self._refresh_display()
-                    else:
-                        # On stroke 0 with empty input — back to radical selection
-                        self._override_mode = "radical"
-                        self._override_radical = None
-                        self._override_stroke_map = []
-                        self._override_active_row = 0
-                        self._send_override_state()
-                        self._refresh_display()
-                    event.prevent_default()
-                    return
-                char = event.character
-                if char and (char.isdigit() or char == ","):
-                    self._override_stroke_map[self._override_active_row] += char
-                    self._send_override_state()
-                    self._refresh_display()
-                event.prevent_default()
-                return
+                self._apply_server_state(self._send("ctrl_d"))
+            elif key == "escape":
+                self._apply_server_state(self._send("escape"))
+            elif key == "backspace":
+                self._apply_server_state(self._send("backspace"))
+            elif key == "enter":
+                self._apply_server_state(self._send("enter"))
+            elif key in "123456789":
+                self._apply_server_state(self._send(key))
+            elif key == "0":
+                self._apply_server_state(self._send("0"))
+            elif event.character == ",":
+                self._apply_server_state(self._send(","))
             event.prevent_default()
             return
 
@@ -1869,7 +1320,7 @@ class WubinspectApp(App):
         # Without highlight, in committed view → enter unified delete mode
         if key == "ctrl+d":
             if self.screen_state.highlight_key and self._in_committed_view:
-                self._clear_current_override()
+                self._apply_server_state(self._send("ctrl_d"))
             elif self._in_committed_view:
                 items = self._build_delete_items()
                 if items:
@@ -1914,111 +1365,61 @@ class WubinspectApp(App):
             event.prevent_default()
             return
 
-        # Escape clears highlight
+        # Escape clears highlight (engine-side cascade)
         if key == "escape":
             if self.screen_state.highlight_key:
-                self._clear_highlight()
-                self._send_highlight()
-                self._refresh_display()
+                self._apply_server_state(self._send("escape"))
             event.prevent_default()
             return
 
-        # Arrow keys cycle the highlight
-        if key in ("down", "right"):
-            self._cycle_highlight(1)
-            event.prevent_default()
-            return
-        if key in ("up", "left"):
-            self._cycle_highlight(-1)
+        # Arrow keys cycle the highlight (engine-side)
+        if key in ("down", "right", "up", "left"):
+            self._exit_local_modes()
+            self._apply_server_state(self._send(key))
             event.prevent_default()
             return
 
-        # Enter: in committed view with highlight → enter override edit mode
-        # In intermediate view → commit preview
-        # Otherwise → select top candidate
+        # Enter/space: edit-mode entry, commit preview, or first-candidate
+        # commit — the engine decides from its own state
         if key == "space" or key == "enter":
-            if (
-                key == "enter"
-                and self.screen_state.highlight_key
-                and self._in_committed_view
-            ):
-                self._override_mode = "radical"
-                self._send_override_state()
-                self._refresh_display()
-                event.prevent_default()
-                return
-            if (
-                key == "enter"
-                and self.screen_state.highlight_key
-                and not self._in_committed_view
-            ):
-                self._commit_preview()
-                event.prevent_default()
-                return
-            if self.screen_state.trie.matches:
-                self._clear_highlight()
-                self._select(0)
+            self._exit_local_modes()
+            self._apply_server_state(self._send(key))
             event.prevent_default()
             return
 
         if key in "123456789":
-            idx = int(key) - 1
-            log.info(
-                "digit_select",
-                key=key,
-                idx=idx,
-                num_matches=len(self.screen_state.trie.matches),
-            )
-            if self.screen_state.trie.matches:
-                self._clear_highlight()
-                self._select(idx, select_key=key)
+            log.info("digit", key=key)
+            self._exit_local_modes()
+            self._apply_server_state(self._send(key))
             event.prevent_default()
             return
 
         if key == "backspace":
-            self._clear_highlight()
-            self._do_backspace()
+            self._exit_local_modes()
+            self._apply_server_state(self._send("backspace"))
             event.prevent_default()
             return
 
         char = event.character
         if char and len(char) == 1 and char.isalpha():
-            # Uppercase letter → set highlight (works in both views)
+            # Uppercase letter → highlight (works in both views)
             if char.isupper():
-                self._set_highlight(char.lower())
+                self._exit_local_modes()
+                self._apply_server_state(self._send(f"highlight:{char.lower()}"))
                 event.prevent_default()
                 return
             if self._input_locked:
                 event.prevent_default()
                 return
-            # Lowercase letter → normal keystroke, clear highlight
-            ch = char.lower()
-            self._clear_highlight()
-            self.screen_state.last_input_meaning = None
-            self.screen_state.code += ch
-            result = self._send(ch)
-            self._update_trie(result)
-            self._try_auto_commit(ch)
-            self._refresh_display()
+            # Lowercase letter → normal keystroke
+            self._exit_local_modes()
+            self._apply_server_state(self._send(char.lower()))
             event.prevent_default()
             return
 
     def on_unmount(self) -> None:
         if self._ws:
             self._ws.close()
-
-
-def _committed_dicts(committed: list[CommittedChar]) -> list[dict]:
-    """Serialize committed chars for the server commit: message."""
-    return [
-        {
-            "char": c.char,
-            "code": c.code,
-            "stem": c.stem,
-            **({"select_key": c.select_key} if c.select_key else {}),
-        }
-        for c in committed
-    ]
 
 
 def _is_wubi_keys(s: str) -> bool:
@@ -2029,66 +1430,30 @@ def _is_wubi_keys(s: str) -> bool:
 def run_headless(url: str, init: str, mode: ExitMode) -> None:
     """Connect, resolve characters, print output, and exit — no TUI."""
     ws = ws_connect(url)
+
+    def send(msg: str) -> dict:
+        ws.send(msg)
+        # Skip pushed messages — connecting to /ws registers us as the
+        # global TUI, so browser activity can inject "type" pushes.
+        while True:
+            resp = json.loads(ws.recv())
+            if "type" not in resp:
+                return resp
+
     try:
         s = ScreenState()
 
         if _is_wubi_keys(init):
-            # Replay as keystrokes to navigate the trie
-            ws.send("reset")
-            json.loads(ws.recv())  # discard reset response
-            result = None
+            # Replay as keystrokes to navigate the trie. The server
+            # auto-commits fully-determined codes during replay.
+            send("reset")
+            env = None
             for ch in init:
-                s.code += ch
-                ws.send(ch)
-                result = json.loads(ws.recv())
-            if result:
-                s.trie = TrieState.model_validate(result)
+                env = send(ch)
         else:
-            ws.send(f"resolve:{init}")
-            resp = json.loads(ws.recv())
-            resolved = resp.get("resolved", [])
-
-            for item in resolved:
-                ch = item["char"]
-                s.committed.append(
-                    CommittedChar(
-                        char=ch,
-                        code=item["code"],
-                        stem=item.get("stem", ""),
-                        select_key=item.get("select_key", ""),
-                        pinyin=item.get("pinyin", []),
-                        definition=item.get("definition", ""),
-                        decomposition=item.get("decomposition", ""),
-                        etymology=item.get("etymology"),
-                        traditional=item.get("traditional"),
-                        sources=item.get("sources", {}),
-                        related=_get_related().get(ch, []),
-                    )
-                )
-                im = item.get("input_meaning")
-                if im:
-                    s.last_input_meaning = InputMeaning.model_validate(im)
-
-            # Send commit to get stroke colors from the server
-            ws.send(f"commit:{json.dumps(_committed_dicts(s.committed))}")
-            commit_resp = json.loads(ws.recv())
-            if "committed_stroke_colors" in commit_resp:
-                colors = commit_resp["committed_stroke_colors"]
-                for i, c in enumerate(s.committed):
-                    if i < len(colors):
-                        c.stroke_colors = colors[i]
-            if "committed_match_diagnostics" in commit_resp:
-                diags = commit_resp["committed_match_diagnostics"]
-                for i, c in enumerate(s.committed):
-                    if i < len(diags):
-                        c.match_diagnostics = [
-                            KeyMatchDiagnostic(**d) for d in diags[i]
-                        ]
-            if "committed_stroke_annotations" in commit_resp:
-                annotations = commit_resp["committed_stroke_annotations"]
-                for i, c in enumerate(s.committed):
-                    if i < len(annotations):
-                        c.stroke_annotations = annotations[i]
+            env = send(f"navigate:{init}")
+        if env:
+            _apply_env_to_state(s, env)
 
         match mode:
             case ExitMode.BUFFER:

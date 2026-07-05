@@ -13,13 +13,9 @@ from websockets.sync.client import connect as ws_connect
 
 
 def send_keys(ws, keys: str) -> dict:
-    """Send a sequence of keystrokes, return the last server response."""
+    """Send a sequence of keystrokes, return the last state envelope."""
     result = None
     for ch in keys:
-        if ch.isdigit():
-            # Digits aren't sent as keystrokes — they're selection keys.
-            # The caller should use resolve: or commit: instead.
-            raise ValueError(f"Use resolve: for code strings with digits, got {ch!r}")
         ws.send(ch)
         result = json.loads(ws.recv())
     return result
@@ -32,10 +28,12 @@ def resolve(ws, text: str) -> list[dict]:
     return resp["resolved"]
 
 
-def commit(ws, committed: list[dict]) -> dict:
-    """Send commit: and return the server response."""
-    ws.send(f"commit:{json.dumps(committed)}")
-    return json.loads(ws.recv())
+def reset_session(tui_ws, viz_ws=None) -> None:
+    """Reset the shared server session (state persists across tests)."""
+    tui_ws.send("reset")
+    json.loads(tui_ws.recv())
+    if viz_ws is not None:
+        json.loads(viz_ws.recv())  # consume the reset broadcast
 
 
 # ---------------------------------------------------------------------------
@@ -82,23 +80,29 @@ def test_resolve_code_digit_selects_different_candidate(ws_client):
 
 def test_commit_broadcasts_to_viz(server, ws_url):
     """Committing a character with graphics data broadcasts to viz clients."""
-    # Connect a viz client
+    client_ws = ws_connect(ws_url)
+    reset_session(client_ws)
+    expected = resolve(client_ws, "ai1")[0]["char"]  # 东
+
+    # Connect a viz client after the reset so the replayed initial
+    # state is the 25-key overview
     viz_url = ws_url.replace("/ws", "/ws/viz")
     viz_ws = ws_connect(viz_url)
-    # Consume the initial state (overview with all 25 keys)
     initial = json.loads(viz_ws.recv())
     assert initial["type"] == "intermediate"
 
-    # Connect a regular client and commit a character with known graphics (东)
-    client_ws = ws_connect(ws_url)
-    committed = [{"char": "东", "code": "ai", "stem": "ai"}]
-    client_ws.send(f"commit:{json.dumps(committed)}")
-    json.loads(client_ws.recv())  # consume client response
+    # Type the code, then commit the first candidate with space
+    send_keys(client_ws, "ai")
+    json.loads(viz_ws.recv())  # intermediate broadcast for "a"
+    json.loads(viz_ws.recv())  # intermediate broadcast for "ai"
+    client_ws.send("space")
+    env = json.loads(client_ws.recv())
+    assert [c["char"] for c in env["committed"]] == [expected]
 
-    # Viz client should receive the broadcast
+    # Viz client should receive the committed broadcast
     viz_msg = json.loads(viz_ws.recv())
     assert len(viz_msg["characters"]) == 1
-    assert viz_msg["characters"][0]["char"] == "东"
+    assert viz_msg["characters"][0]["char"] == expected
     assert len(viz_msg["characters"][0]["strokes"]) > 0
 
     client_ws.close()
@@ -122,28 +126,28 @@ def test_navigate_intermediate_replaces_state(server, ws_url):
     json.loads(viz_ws.recv())  # consume initial state
 
     tui_ws = ws_connect(ws_url)
+    reset_session(tui_ws, viz_ws)
 
-    # TUI commits a character (东, code "ai")
-    committed = [{"char": "东", "code": "ai", "stem": "ai"}]
-    tui_ws.send(f"commit:{json.dumps(committed)}")
-    json.loads(tui_ws.recv())  # consume commit response
+    # TUI navigates to a committed character (东)
+    tui_ws.send("navigate:东")
+    json.loads(tui_ws.recv())  # consume navigate response
     viz_broadcast = json.loads(viz_ws.recv())  # consume viz broadcast
     epoch = viz_broadcast.get("epoch", 0)
 
     # Browser navigates to intermediate code "ab" (include epoch)
     viz_ws.send(f"navigate:{epoch}:ab")
-    # TUI should receive a navigate push with code="ab" and trie_state
+    # TUI should receive a state push with code="ab" and trie state
     nav_msg = json.loads(tui_ws.recv())
-    assert nav_msg["type"] == "navigate"
-    assert nav_msg["code"] == "ab"
-    assert nav_msg["resolved"] == []
-    assert nav_msg["trie_state"] is not None
-    assert nav_msg["trie_state"]["input"] == "ab"
+    assert nav_msg["type"] == "state"
+    state = nav_msg["state"]
+    assert state["code"] == "ab"
+    assert state["committed"] == []
+    assert state["trie"]["input"] == "ab"
 
     # Next keystroke from TUI should append to "ab" → "abc"
     tui_ws.send("c")
     resp = json.loads(tui_ws.recv())
-    assert resp["input"] == "abc"
+    assert resp["trie"]["input"] == "abc"
 
     tui_ws.close()
     viz_ws.close()
@@ -160,6 +164,7 @@ def test_navigate_committed_clears_buffer(server, ws_url):
     json.loads(viz_ws.recv())  # consume initial state
 
     tui_ws = ws_connect(ws_url)
+    reset_session(tui_ws, viz_ws)
 
     # TUI types "ab" to get intermediate state
     tui_ws.send("a")
@@ -172,19 +177,26 @@ def test_navigate_committed_clears_buffer(server, ws_url):
 
     # Browser navigates to committed character 是 (include epoch)
     viz_ws.send(f"navigate:{epoch}:是")
-    # TUI receives navigate with resolved char and empty code
+    # TUI receives a state push with the resolved char and empty code
     nav_msg = json.loads(tui_ws.recv())
     json.loads(viz_ws.recv())  # consume viz broadcast for committed
-    assert nav_msg["type"] == "navigate"
-    assert len(nav_msg["resolved"]) >= 1
-    assert nav_msg["resolved"][0]["char"] == "是"
-    assert nav_msg["code"] == ""
-    assert nav_msg["trie_state"] is None
+    assert nav_msg["type"] == "state"
+    state = nav_msg["state"]
+    assert len(state["committed"]) >= 1
+    assert state["committed"][0]["char"] == "是"
+    assert state["code"] == ""
 
-    # Next keystroke from TUI should start fresh — "a", not "aba"
+    # Input is locked while a committed char is shown (only backspace
+    # decomposes) — a letter keystroke must not start a new code
     tui_ws.send("a")
     resp = json.loads(tui_ws.recv())
-    assert resp["input"] == "a"
+    assert resp["trie"]["input"] == ""
+    assert resp["committed"][0]["char"] == "是"
+
+    # Backspace decomposes back to an editable code, then keys append
+    tui_ws.send("backspace")
+    resp = json.loads(tui_ws.recv())
+    assert resp["committed"] == []
 
     tui_ws.close()
     viz_ws.close()
@@ -197,6 +209,7 @@ def test_navigate_empty_resets_to_root(server, ws_url):
     json.loads(viz_ws.recv())  # consume initial state
 
     tui_ws = ws_connect(ws_url)
+    reset_session(tui_ws, viz_ws)
 
     # TUI types some keys
     tui_ws.send("a")
@@ -206,26 +219,26 @@ def test_navigate_empty_resets_to_root(server, ws_url):
 
     # Browser navigates to empty path (include epoch)
     viz_ws.send(f"navigate:{epoch}:")
-    # TUI receives navigate with empty resolved, empty code
+    # TUI receives a state push with everything cleared
     nav_msg = json.loads(tui_ws.recv())
-    assert nav_msg["type"] == "navigate"
-    assert nav_msg["resolved"] == []
-    assert nav_msg["code"] == ""
-    assert nav_msg["trie_state"] is None
+    assert nav_msg["type"] == "state"
+    assert nav_msg["state"]["committed"] == []
+    assert nav_msg["state"]["code"] == ""
 
     # Next keystroke starts fresh from root
     tui_ws.send("a")
     resp = json.loads(tui_ws.recv())
-    assert resp["input"] == "a"
+    assert resp["trie"]["input"] == "a"
 
     tui_ws.close()
     viz_ws.close()
 def test_commit_missing_graphics_warns(server, ws_url, capture_structlog):
     """Committing a character without graphics data should log a warning."""
     client_ws = ws_connect(ws_url)
-    # Use a fabricated character that will never have graphics data
-    committed = [{"char": "\U0001f600", "code": "seg", "stem": "seg"}]
-    client_ws.send(f"commit:{json.dumps(committed)}")
+    reset_session(client_ws)
+    # Navigate to a character that will never have graphics data —
+    # trie.resolve falls back to a bare {char, code: ""} entry
+    client_ws.send("navigate:\U0001f600")
     json.loads(client_ws.recv())
     client_ws.close()
 
@@ -242,9 +255,9 @@ def test_commit_missing_graphics_empty_viz(server, ws_url):
     json.loads(viz_ws.recv())  # consume initial empty state
 
     client_ws = ws_connect(ws_url)
-    # Use a fabricated character that will never have graphics data
-    committed = [{"char": "\U0001f600", "code": "seg", "stem": "seg"}]
-    client_ws.send(f"commit:{json.dumps(committed)}")
+    reset_session(client_ws, viz_ws)
+    # Navigate to a character that will never have graphics data
+    client_ws.send("navigate:\U0001f600")
     json.loads(client_ws.recv())
 
     viz_msg = json.loads(viz_ws.recv())

@@ -708,6 +708,18 @@ function renderCommitted(data) {
             const row = document.createElement('div');
             row.className = 'legend-row';
             const isHighlighted = hlIndex !== null && li === hlIndex;
+            // Click a legend row to edit that position's mapping (atomic
+            // edit: message — same path as highlight+Enter). Skip while
+            // this row's editor is already open, so clicks inside the
+            // editing UI don't restart it.
+            if (!(isHighlighted && editMode)) {
+                row.classList.add('legend-clickable');
+                row.addEventListener('click', () => {
+                    if (ws && ws.readyState === WebSocket.OPEN) {
+                        ws.send('edit:' + (l.key || '').toLowerCase() + ':' + li);
+                    }
+                });
+            }
             if (hlIndex !== null) {
                 if (isHighlighted) {
                     row.classList.add('legend-highlighted');
@@ -813,6 +825,14 @@ function renderCommitted(data) {
                             badge.style.color = l.color;
                             badge.textContent = '' + badgeNum;
                             wrap.appendChild(badge);
+                            // Click the candidate to pick it directly
+                            wrap.classList.add('pickable');
+                            wrap.addEventListener('click', (ev) => {
+                                ev.stopPropagation();
+                                if (ws && ws.readyState === WebSocket.OPEN) {
+                                    ws.send('pick:' + badgeNum);
+                                }
+                            });
                         }
                         rads.appendChild(wrap);
                     }
@@ -826,6 +846,13 @@ function renderCommitted(data) {
                         badge.style.color = l.color;
                         badge.textContent = '' + badgeNum;
                         wrap.appendChild(badge);
+                        wrap.classList.add('pickable');
+                        wrap.addEventListener('click', (ev) => {
+                            ev.stopPropagation();
+                            if (ws && ws.readyState === WebSocket.OPEN) {
+                                ws.send('pick:' + badgeNum);
+                            }
+                        });
                     }
                     rads.appendChild(wrap);
                 } else {
@@ -1054,9 +1081,34 @@ function renderInlineDetail(detail, container, color) {
         const rad = detail.existing_override.radical || '';
         hint.textContent = 'Override: ' + (RULE_LABELS[rad] || rad) + ' • Ctrl-D to clear';
     } else {
-        hint.textContent = 'Press Enter in TUI to edit';
+        hint.textContent = 'Press Enter (or click) to edit';
     }
     container.appendChild(hint);
+}
+
+// Bottom hotkey legend — rendered from the engine's commands list so it
+// always matches what the TUI shows for the same state
+function renderHotkeyBar(commands) {
+    const bar = document.getElementById('hotkey-bar');
+    if (!bar) return;
+    if (!commands || commands.length === 0) {
+        bar.style.display = 'none';
+        return;
+    }
+    bar.style.display = 'flex';
+    bar.innerHTML = '';
+    for (const cmd of commands) {
+        const item = document.createElement('span');
+        item.className = 'hotkey-item';
+        const kb = document.createElement('kbd');
+        kb.textContent = cmd[0];
+        item.appendChild(kb);
+        const desc = document.createElement('span');
+        desc.className = 'hotkey-desc';
+        desc.textContent = cmd[1];
+        item.appendChild(desc);
+        bar.appendChild(item);
+    }
 }
 
 // Add stroke number overlays to the existing character SVGs
@@ -1235,6 +1287,7 @@ function connect() {
             const chars = data.characters.map(c => c.char || '').join('');
             updateUrl(chars);
         }
+        if ('commands' in data) renderHotkeyBar(data.commands);
     };
     ws.onclose = () => {
         hideAll();
@@ -1265,29 +1318,50 @@ window.addEventListener('popstate', () => {
     }
 });
 
-// Forward keystrokes to server so the TUI processes them
+// Forward keystrokes to the server Session — same keys as the TUI
 document.addEventListener('keydown', (e) => {
     // Don't capture when typing in an input/textarea
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    // Modifier keys (except shift) → ignore
+    // Ctrl+D (clear override) is the one allowed ctrl-combo — TUI parity.
+    // preventDefault suppresses the browser bookmark dialog.
+    if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'd' || e.key === 'D')) {
+        ws.send('ctrl_d');
+        e.preventDefault();
+        return;
+    }
+    // Other modifier combos (except shift) → leave to the browser
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     const key = e.key;
+    const ARROWS = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'};
     if (key.length === 1 && key >= 'a' && key <= 'y') {
         ws.send(key);
+        e.preventDefault();
+    } else if (key.length === 1 && key >= 'A' && key <= 'Y') {
+        // Shift+letter → highlight, like the TUI
+        ws.send('highlight:' + key.toLowerCase());
         e.preventDefault();
     } else if (key === 'Backspace') {
         ws.send('backspace');
         e.preventDefault();
-    } else if (key >= '1' && key <= '9') {
+    } else if (key >= '0' && key <= '9') {
         ws.send(key);
+        e.preventDefault();
+    } else if (key === ',') {
+        ws.send(',');
         e.preventDefault();
     } else if (key === ' ') {
         ws.send('space');
         e.preventDefault();
     } else if (key === 'Enter') {
         ws.send('enter');
+        e.preventDefault();
+    } else if (key === 'Escape') {
+        ws.send('escape');
+        e.preventDefault();
+    } else if (ARROWS[key]) {
+        ws.send(ARROWS[key]);
         e.preventDefault();
     }
 });

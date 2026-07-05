@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,7 @@ from triewubi.stroke_viz import (
     compute_stroke_annotations,
     compute_stroke_colors,
 )
+from triewubi.engine import Session
 from triewubi.trie import WubiTrie
 
 log = structlog.get_logger()
@@ -184,15 +186,18 @@ def _mount_version(
     _mnemonics = res.mnemonics
     prefix = f"/wubi/{version}"
 
-    # Per-version mutable state
+    # Per-version mutable state. The Session is the single owner of
+    # browsing state (code buffer + committed chars), shared by the TUI
+    # and all browsers. It survives client reconnects.
+    session = Session(trie)
+    session_lock = asyncio.Lock()
+    # Stroke-color/diagnostics enrichment is expensive; cache it keyed
+    # on the session's committed revision counter.
+    _enrich_cache: dict = {"rev": -1, "data": {}}
     viz_clients: list[WebSocket] = []
     _all_viz_clients[version] = viz_clients
     tui_ws: list[WebSocket | None] = [None]  # mutable container for TUI ws ref
-    last_viz_payload: list[dict | None] = [None]
-    last_committed: list[list[dict]] = [[]]
-    last_char_stems: list[dict[str, str]] = [{}]
-    tui_buffer: list[str] = [""]  # mutable container for TUI input buffer
-    legend_highlight: dict[int, tuple[str, int]] = {}  # ws id → (key, index)
+    last_viz_payload: list[dict | None] = [None]  # broadcast replay cache
 
     async def _broadcast_to_viz(payload: dict) -> None:
         payload["epoch"] = _global_tui.get("epoch", 0)
@@ -236,6 +241,125 @@ def _mount_version(
                         elif entry:
                             char_stems[ch] = entry.code
         return char_stems
+
+    def _compute_enrichment(force: bool = False) -> dict:
+        """Stroke colors/diagnostics/annotations for the committed chars.
+
+        Cached on session.committed_rev; `force` busts the cache (needed
+        after override saves, which change colors without changing
+        the committed list).
+        """
+        if force or _enrich_cache["rev"] != session.committed_rev:
+            committed = session.committed
+            char_stems = _build_char_stems(committed)
+            _enrich_cache["data"] = {
+                "committed_stroke_colors": compute_stroke_colors(
+                    committed, _hanzi, _graphics, char_stems,
+                    trie.overrides, keys=_keys,
+                ),
+                "committed_match_diagnostics": compute_match_diagnostics(
+                    committed, _graphics, _hanzi, char_stems,
+                    trie.overrides, keys=_keys,
+                ),
+                "committed_stroke_annotations": compute_stroke_annotations(
+                    committed, _hanzi, _graphics, char_stems, keys=_keys,
+                ),
+            }
+            _enrich_cache["rev"] = session.committed_rev
+        return _enrich_cache["data"]
+
+    def _enriched(env: dict, force: bool = False) -> dict:
+        """Attach enrichment + provenance to a state envelope."""
+        try:
+            env.update(_compute_enrichment(force=force))
+        except Exception:
+            log.exception("enrichment_error")
+        _inject_provenance(env["trie"].get("matches", []), _graphics, _overrides)
+        _inject_provenance(env.get("committed", []), _graphics, _overrides)
+        return env
+
+    async def _apply(mutate, sender: str, force_enrich: bool = False) -> dict:
+        """Run a Session mutation and fan out the result.
+
+        The single state-change path: mutate, enrich, broadcast to
+        browsers, push to the TUI (unless it sent the message — it gets
+        the envelope as its direct response). The lock spans the whole
+        sequence so a suspended broadcast can't interleave with another
+        handler's mutation and leave a client on stale state.
+        """
+        async with session_lock:
+            env = mutate()
+            _global_tui["epoch"] = _global_tui.get("epoch", 0) + 1
+            # Execute persistence effects the engine queued (it cannot
+            # write files itself). Any executed effect forces enrichment
+            # so the fan-out carries recolored strokes.
+            effect_ran = False
+            while session.pending_effects:
+                eff = session.pending_effects.pop(0)
+                try:
+                    data = eff["data"]
+                    if eff["kind"] == "save_override":
+                        _apply_override(data, _overrides, _hanzi, keys=_keys)
+                    elif eff["kind"] == "clear_override":
+                        _clear_override(data, _overrides)
+                    else:
+                        raise ValueError(f"unknown effect kind {eff['kind']}")
+                    match_overrides.save(_overrides, version=version)
+                    trie.overrides = _overrides
+                    effect_ran = True
+                    log.info("session_effect", kind=eff["kind"], data=data)
+                except Exception:
+                    log.exception("session_effect_error", effect=eff)
+                    env.setdefault("effect_errors", []).append(
+                        f"{eff.get('kind', '?')} failed"
+                    )
+            if effect_ran:
+                # Effects change trie.overrides, which feeds the ^D
+                # labeling in the hotkey legend — recompute post-effect
+                env["commands"] = session.commands()
+            # Keep the engine's radical stroke counts fresh for the
+            # highlighted key, so a later pick sizes its rows correctly
+            if session.highlight_key and session.input_locked:
+                ki = _keys.get(session.highlight_key)
+                session.radical_stroke_counts = {
+                    rad: (len(_graphics[rad].strokes) if rad in _graphics else 4)
+                    for rad in (ki.radicals if ki else [])
+                }
+            _enriched(env, force=force_enrich or effect_ran)
+            if session.code:
+                payload = build_intermediate_payload(
+                    env["trie"],
+                    _atlas,
+                    _graphics,
+                    _hanzi,
+                    highlighted_key=session.highlight_key,
+                    overrides=_overrides,
+                    keys=_keys,
+                    mnemonic_items=_mnemonics,
+                )
+                payload["commands"] = env["commands"]
+                await _broadcast_to_viz(payload)
+            elif session.committed:
+                await _broadcast_viz(
+                    session.committed,
+                    _build_char_stems(session.committed),
+                    commands=env["commands"],
+                )
+            else:
+                payload = build_intermediate_payload(
+                    trie.state(""),
+                    _atlas,
+                    _graphics,
+                    _hanzi,
+                    overrides=_overrides,
+                    keys=_keys,
+                    mnemonic_items=_mnemonics,
+                )
+                payload["commands"] = env["commands"]
+                await _broadcast_to_viz(payload)
+            if sender != "tui":
+                await _push_to_tui({"type": "state", "state": env})
+            return env
 
     def _build_committed_payload(
         committed: list[dict],
@@ -289,10 +413,34 @@ def _mount_version(
     async def _broadcast_viz(
         committed: list[dict],
         char_stems: dict[str, str] | None = None,
+        commands: list | None = None,
     ) -> None:
-        last_committed[0] = committed
-        last_char_stems[0] = char_stems or {}
         payload = _build_committed_payload(committed, char_stems)
+        if commands is not None:
+            payload["commands"] = commands
+        # Project session highlight + editing state into the payload
+        # (the browser renders these; shapes match what the old
+        # legend_highlight:/override_state: handlers produced)
+        if session.highlight_key and session.highlight_index is not None:
+            payload["legend_highlight"] = session.highlight_key.upper()
+            payload["legend_highlight_index"] = session.highlight_index
+            detail = _build_legend_detail(
+                session.highlight_key,
+                session.highlight_index,
+                payload,
+                _graphics,
+                _hanzi,
+                _overrides,
+            )
+            if detail:
+                detail["editing_state"] = {
+                    "mode": session.edit_mode,
+                    "selected_radical": session.edit_radical,
+                    "active_stroke": session.edit_active_row,
+                    "stroke_inputs": list(session.edit_stroke_rows),
+                    "pending_digit": session.edit_pending_digit,
+                }
+                payload["legend_detail"] = detail
         # Add selection info for digit-selected items
         for item in committed:
             select_key = item.get("select_key")
@@ -352,10 +500,10 @@ def _mount_version(
         if key_index < 0 or key_index >= len(legend):
             return None
 
-        # Use last_committed + last_char_stems to find the character and stem
-        # for this legend position.
-        _last_committed = last_committed[0]
-        _last_char_stems = last_char_stems[0]
+        # Walk the session's committed chars to find the character and
+        # stem for this legend position.
+        _last_committed = session.committed
+        _last_char_stems = _build_char_stems(session.committed)
         char = ""
         stem = ""
         stem_pos = 0
@@ -464,164 +612,86 @@ def _mount_version(
                 old_viz.remove(ws)
         _global_tui["epoch"] = _global_tui.get("epoch", 0) + 1
         log.info("ws_connect", version=version, endpoint=prefix + "/ws")
-        tui_buffer[0] = ""
+        # No session reset here: the shared session survives TUI
+        # reconnects (a browser may have built the current state).
         try:
             while True:
                 msg = await websocket.receive_text()
                 _global_tui["epoch"] = _global_tui.get("epoch", 0) + 1
-                committed_stroke_colors = None
-                committed_match_diagnostics = None
-                committed_stroke_annotations = None
-                if msg == "backspace":
-                    tui_buffer[0] = tui_buffer[0][:-1]
-                    log.debug("ws_msg", type="backspace", buffer=tui_buffer[0])
-                elif msg == "reset":
-                    tui_buffer[0] = ""
-                    log.debug("ws_msg", type="reset")
-                elif msg.startswith("commit:"):
-                    tui_buffer[0] = ""
-                    try:
-                        committed = json.loads(msg[7:])
-                        log.info(
-                            "ws_msg",
-                            type="commit",
-                            chars=[c.get("char", "") for c in committed],
-                        )
-                        char_stems = _build_char_stems(committed)
-                        await _broadcast_viz(committed, char_stems)
-                        committed_stroke_colors = compute_stroke_colors(
-                            committed,
-                            _hanzi,
-                            _graphics,
-                            char_stems,
-                            trie.overrides,
-                            keys=_keys,
-                        )
-                        committed_match_diagnostics = compute_match_diagnostics(
-                            committed,
-                            _graphics,
-                            _hanzi,
-                            char_stems,
-                            trie.overrides,
-                            keys=_keys,
-                        )
-                        committed_stroke_annotations = compute_stroke_annotations(
-                            committed,
-                            _hanzi,
-                            _graphics,
-                            char_stems,
-                            keys=_keys,
-                        )
-                    except Exception:
-                        log.exception("commit_error")
-                elif msg.startswith("preview:"):
-                    preview_key = msg[8:].strip().lower() or None
-                    log.debug("ws_msg", type="preview", key=preview_key, buffer=tui_buffer[0])
-                    # Broadcast intermediate state with highlight to viz clients
-                    if viz_clients:
-                        response = trie.state(tui_buffer[0])
-                        intermediate = build_intermediate_payload(
-                            response,
-                            _atlas,
-                            _graphics,
-                            _hanzi,
-                            highlighted_key=preview_key,
-                            overrides=_overrides,
-                            keys=_keys,
-                            mnemonic_items=_mnemonics,
-                        )
-                        await _broadcast_to_viz(intermediate)
-                    continue
-                elif msg.startswith("legend_highlight:"):
-                    hl_body = msg[17:].strip()
-                    hl_key = None
-                    hl_index = None
-                    if hl_body:
-                        parts = hl_body.split(":")
-                        hl_key = parts[0].lower() or None
-                        if len(parts) > 1 and parts[1].isdigit():
-                            hl_index = int(parts[1])
-                    ws_id = id(websocket)
-                    if hl_key is not None and hl_index is not None:
-                        legend_highlight[ws_id] = (hl_key, hl_index)
+                # --- browse messages: routed through the shared Session ---
+                if len(msg) == 1 and msg.isalpha():
+                    log.debug("ws_msg", type="key", key=msg)
+                    env = await _apply(lambda: session.key(msg), "tui")
+                    await websocket.send_json(env)
+                elif msg == "backspace":
+                    log.debug("ws_msg", type="backspace")
+                    env = await _apply(session.backspace, "tui")
+                    await websocket.send_json(env)
+                elif len(msg) == 1 and msg in "123456789":
+                    log.debug("ws_msg", type="digit", key=msg)
+                    env = await _apply(lambda: session.digit(msg), "tui")
+                    await websocket.send_json(env)
+                elif msg == "space":
+                    log.debug("ws_msg", type="space")
+                    env = await _apply(session.space, "tui")
+                    await websocket.send_json(env)
+                elif msg == "enter":
+                    log.debug("ws_msg", type="enter")
+                    env = await _apply(session.enter, "tui")
+                    await websocket.send_json(env)
+                elif msg == "up" or msg == "left":
+                    env = await _apply(lambda: session.arrow(-1), "tui")
+                    await websocket.send_json(env)
+                elif msg == "down" or msg == "right":
+                    env = await _apply(lambda: session.arrow(1), "tui")
+                    await websocket.send_json(env)
+                elif msg == "escape":
+                    env = await _apply(session.escape, "tui")
+                    await websocket.send_json(env)
+                elif msg == "ctrl_d":
+                    env = await _apply(session.ctrl_d, "tui")
+                    await websocket.send_json(env)
+                elif msg == "0":
+                    env = await _apply(session.zero, "tui")
+                    await websocket.send_json(env)
+                elif msg == ",":
+                    env = await _apply(session.comma, "tui")
+                    await websocket.send_json(env)
+                elif msg.startswith("highlight:"):
+                    hl_key = msg[10:].strip().lower()
+                    env = await _apply(lambda: session.set_highlight(hl_key), "tui")
+                    await websocket.send_json(env)
+                elif msg.startswith("edit:"):
+                    parts = msg[5:].split(":")
+                    if len(parts) == 2 and parts[1].isdigit():
+                        ek, ei = parts[0].lower(), int(parts[1])
+                        env = await _apply(lambda: session.edit(ek, ei), "tui")
                     else:
-                        legend_highlight.pop(ws_id, None)
-                    log.debug(
-                        "ws_msg",
-                        type="legend_highlight",
-                        key=hl_key,
-                        index=hl_index,
-                    )
-                    detail = None
-                    if (
-                        hl_key
-                        and hl_index is not None
-                        and last_viz_payload[0]
-                        and last_viz_payload[0].get("characters")
-                    ):
-                        detail = _build_legend_detail(
-                            hl_key,
-                            hl_index,
-                            last_viz_payload[0],
-                            _graphics,
-                            _hanzi,
-                            _overrides,
-                        )
-                    tui_resp: dict = {}
-                    if detail:
-                        rsc: dict[str, int] = {}
-                        rsd = detail.get("radical_stroke_data", {})
-                        for rad, strokes in rsd.items():
-                            rsc[rad] = len(strokes)
-                        tui_resp["radical_stroke_counts"] = rsc
-                    await websocket.send_json(tui_resp)
-                    if (
-                        viz_clients
-                        and last_viz_payload[0]
-                        and last_viz_payload[0].get("characters")
-                    ):
-                        payload = dict(last_viz_payload[0])
-                        if hl_key and hl_index is not None:
-                            payload["legend_highlight"] = hl_key.upper()
-                            payload["legend_highlight_index"] = hl_index
-                            if detail:
-                                payload["legend_detail"] = detail
-                        else:
-                            payload.pop("legend_highlight", None)
-                            payload.pop("legend_highlight_index", None)
-                            payload.pop("legend_detail", None)
-                        await _broadcast_to_viz(payload)
-                    continue
-                elif msg.startswith("override_state:"):
-                    try:
-                        edit_state = json.loads(msg[15:])
-                    except Exception:
-                        edit_state = {}
-                    ws_id = id(websocket)
-                    if (
-                        viz_clients
-                        and last_viz_payload[0]
-                        and last_viz_payload[0].get("characters")
-                    ):
-                        payload = dict(last_viz_payload[0])
-                        hl_entry = legend_highlight.get(ws_id)
-                        if hl_entry:
-                            hl_key, hl_index = hl_entry
-                            payload["legend_highlight"] = hl_key.upper()
-                            payload["legend_highlight_index"] = hl_index
-                            detail = _build_legend_detail(
-                                hl_key,
-                                hl_index,
-                                payload,
-                                _graphics,
-                                _hanzi,
-                                _overrides,
-                            )
-                            if detail:
-                                detail["editing_state"] = edit_state
-                                payload["legend_detail"] = detail
-                        await _broadcast_to_viz(payload)
-                    continue
+                        env = session.state()
+                    await websocket.send_json(env)
+                elif msg.startswith("pick:"):
+                    body = msg[5:]
+                    if body.isdigit():
+                        env = await _apply(lambda: session.pick(int(body)), "tui")
+                    else:
+                        env = session.state()
+                    await websocket.send_json(env)
+                elif msg == "reset":
+                    log.debug("ws_msg", type="reset")
+                    env = await _apply(session.reset, "tui")
+                    await websocket.send_json(env)
+                elif msg == "refresh":
+                    log.debug("ws_msg", type="refresh")
+                    env = await _apply(session.state, "tui", force_enrich=True)
+                    await websocket.send_json(env)
+                elif msg == "state":
+                    # Read-only query: no broadcast, no push
+                    await websocket.send_json(_enriched(session.state()))
+                elif msg.startswith("navigate:"):
+                    nav_path = msg[9:]
+                    log.info("ws_msg", type="navigate", path=nav_path)
+                    env = await _apply(lambda: session.navigate(nav_path), "tui")
+                    await websocket.send_json(env)
                 elif msg.startswith("save_override:"):
                     try:
                         override = json.loads(msg[14:])
@@ -730,40 +800,8 @@ def _mount_version(
                     )
                     await websocket.send_json({"resolved": resolved})
                     continue
-                elif len(msg) == 1 and msg.isalpha():
-                    tui_buffer[0] += msg.lower()
-                    log.debug("ws_msg", type="key", key=msg, buffer=tui_buffer[0])
                 else:
                     log.debug("ws_msg", type="unknown", msg=msg)
-                    continue
-                response = trie.state(tui_buffer[0])
-                _inject_provenance(
-                    response.get("matches", []), _graphics, _overrides
-                )
-                if committed_stroke_colors is not None:
-                    response["committed_stroke_colors"] = committed_stroke_colors
-                if committed_match_diagnostics is not None:
-                    response["committed_match_diagnostics"] = (
-                        committed_match_diagnostics
-                    )
-                if committed_stroke_annotations is not None:
-                    response["committed_stroke_annotations"] = (
-                        committed_stroke_annotations
-                    )
-                await websocket.send_json(response)
-                # Broadcast intermediate state to viz clients (skip on commit,
-                # which has its own broadcast via _broadcast_viz)
-                if not msg.startswith("commit:") and viz_clients:
-                    intermediate = build_intermediate_payload(
-                        response,
-                        _atlas,
-                        _graphics,
-                        _hanzi,
-                        overrides=_overrides,
-                        keys=_keys,
-                        mnemonic_items=_mnemonics,
-                    )
-                    await _broadcast_to_viz(intermediate)
         except WebSocketDisconnect:
             tui_ws[0] = None
             if _global_tui.get("version") == version:
@@ -783,10 +821,14 @@ def _mount_version(
             # timestamp for any subsequent navigate messages.
             cur_epoch = _global_tui.get("epoch", 0)
             if last_viz_payload[0] is not None:
-                replay = {**last_viz_payload[0], "epoch": cur_epoch}
+                replay = {
+                    **last_viz_payload[0],
+                    "epoch": cur_epoch,
+                    "commands": session.commands(),
+                }
                 await websocket.send_json(replay)
             else:
-                # No TUI activity yet — show overview of all 25 keys
+                # No activity yet — show overview of all 25 keys
                 initial = build_intermediate_payload(
                     trie.state(""),
                     _atlas,
@@ -797,6 +839,7 @@ def _mount_version(
                     mnemonic_items=_mnemonics,
                 )
                 initial["epoch"] = cur_epoch
+                initial["commands"] = session.commands()
                 await websocket.send_json(initial)
             while True:
                 msg = await websocket.receive_text()
@@ -882,103 +925,56 @@ def _mount_version(
                             state_epoch=_global_tui.get("epoch", 0),
                         )
                         continue
-                    if not path:
-                        # Empty path → reset to root
-                        tui_buffer[0] = ""
-                        payload = build_intermediate_payload(
-                            trie.state(""),
-                            _atlas,
-                            _graphics,
-                            _hanzi,
-                            overrides=_overrides,
-                            keys=_keys,
-                            mnemonic_items=_mnemonics,
-                        )
-                        await _broadcast_to_viz(payload)
-                        await _push_to_tui({
-                            "type": "navigate",
-                            "resolved": [],
-                            "code": "",
-                            "trie_state": None,
-                        })
-                    else:
-                        # If path is a pure wubi prefix (a-y) with branches
-                        # remaining, show intermediate state instead of
-                        # auto-committing to a character.
-                        is_wubi_prefix = (
-                            path.isascii()
-                            and path.isalpha()
-                            and all("a" <= c <= "y" for c in path.lower())
-                        )
-                        node = trie.lookup(path.lower()) if is_wubi_prefix else None
-                        if node is not None and node.children:
-                            # Intermediate navigate — set buffer and push
-                            # trie state directly (no individual keystrokes)
-                            code = path.lower()
-                            tui_buffer[0] = code
-                            trie_response = trie.state(code)
-                            _inject_provenance(
-                                trie_response.get("matches", []),
-                                _graphics,
-                                _overrides,
-                            )
-                            payload = build_intermediate_payload(
-                                trie_response,
-                                _atlas,
-                                _graphics,
-                                _hanzi,
-                                overrides=_overrides,
-                                keys=_keys,
-                                mnemonic_items=_mnemonics,
-                            )
-                            await _broadcast_to_viz(payload)
-                            await _push_to_tui({
-                                "type": "navigate",
-                                "resolved": [],
-                                "code": code,
-                                "trie_state": trie_response,
-                            })
-                        else:
-                            # Committed navigate — clear buffer
-                            tui_buffer[0] = ""
-                            resolved = trie.resolve(path)
-                            char_stems = _build_char_stems(resolved)
-                            try:
-                                await _broadcast_viz(resolved, char_stems)
-                            except Exception:
-                                log.exception("navigate_broadcast_viz_error")
-                            _inject_provenance(resolved, _graphics, _overrides)
-                            await _push_to_tui({
-                                "type": "navigate",
-                                "resolved": resolved,
-                                "code": "",
-                                "trie_state": None,
-                            })
+                    await _apply(lambda: session.navigate(path), "viz")
                     log.info("navigate_broadcast", version=version, path=path)
                 elif len(msg) == 1 and msg.isalpha():
                     log.debug("viz_keystroke", key=msg)
-                    await _push_to_tui({
-                        "type": "keystroke",
-                        "key": msg.lower(),
-                    })
+                    await _apply(lambda: session.key(msg), "viz")
                 elif msg == "backspace":
                     log.debug("viz_keystroke", key="backspace")
-                    await _push_to_tui({
-                        "type": "keystroke",
-                        "key": "backspace",
-                    })
-                elif msg in "123456789":
+                    await _apply(session.backspace, "viz")
+                elif len(msg) == 1 and msg in "123456789":
                     log.debug("viz_keystroke", key=msg)
-                    await _push_to_tui({
-                        "type": "keystroke",
-                        "key": msg,
-                    })
-                elif msg == "space" or msg == "enter":
+                    await _apply(lambda: session.digit(msg), "viz")
+                elif msg == "space":
+                    log.debug("viz_keystroke", key="space")
+                    await _apply(session.space, "viz")
+                elif msg == "enter":
+                    log.debug("viz_keystroke", key="enter")
+                    await _apply(session.enter, "viz")
+                elif msg == "up" or msg == "left":
                     log.debug("viz_keystroke", key=msg)
-                    await _push_to_tui({
-                        "type": "keystroke",
-                        "key": msg,
-                    })
+                    await _apply(lambda: session.arrow(-1), "viz")
+                elif msg == "down" or msg == "right":
+                    log.debug("viz_keystroke", key=msg)
+                    await _apply(lambda: session.arrow(1), "viz")
+                elif msg == "escape":
+                    log.debug("viz_keystroke", key="escape")
+                    await _apply(session.escape, "viz")
+                elif msg == "ctrl_d":
+                    log.debug("viz_keystroke", key="ctrl_d")
+                    await _apply(session.ctrl_d, "viz")
+                elif msg == "0":
+                    log.debug("viz_keystroke", key="0")
+                    await _apply(session.zero, "viz")
+                elif msg == ",":
+                    log.debug("viz_keystroke", key=",")
+                    await _apply(session.comma, "viz")
+                elif msg.startswith("highlight:"):
+                    hl_key = msg[10:].strip().lower()
+                    log.debug("viz_keystroke", key=f"highlight:{hl_key}")
+                    await _apply(lambda: session.set_highlight(hl_key), "viz")
+                elif msg.startswith("edit:"):
+                    parts = msg[5:].split(":")
+                    if len(parts) == 2 and parts[1].isdigit():
+                        ek, ei = parts[0].lower(), int(parts[1])
+                        log.info("viz_edit", key=ek, index=ei)
+                        await _apply(lambda: session.edit(ek, ei), "viz")
+                elif msg.startswith("pick:"):
+                    body = msg[5:]
+                    if body.isdigit():
+                        log.info("viz_pick", n=int(body))
+                        await _apply(lambda: session.pick(int(body)), "viz")
         except WebSocketDisconnect:
             if websocket in viz_clients:
                 viz_clients.remove(websocket)

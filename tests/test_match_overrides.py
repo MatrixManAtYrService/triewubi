@@ -217,10 +217,11 @@ def test_override_persists_across_server_restart(tmp_path, monkeypatch):
     ws_url1 = f"ws://127.0.0.1:{port1}/wubi/06/ws"
     ws1 = ws_connect(ws_url1)
 
-    # Commit 黄 (amwu)
-    committed = [{"char": "黄", "code": "amwu", "stem": "amwu"}]
-    ws1.send(f"commit:{json.dumps(committed)}")
-    json.loads(ws1.recv())
+    # Type "amw" then digit-select 黄 (candidate 2 — 芮 outweighs it)
+    for ch in "amw2":
+        ws1.send(ch)
+        env = json.loads(ws1.recv())
+    assert [c["char"] for c in env["committed"]] == ["黄"]
 
     # Save an override: position 0 → 廿
     override_msg = json.dumps(
@@ -265,10 +266,9 @@ def test_override_persists_across_server_restart(tmp_path, monkeypatch):
     viz_ws2 = ws_connect(viz_url2)
     initial = json.loads(viz_ws2.recv())  # consume initial state
 
-    # Connect a regular client, commit 黄
+    # Connect a regular client, navigate to 黄 (single committed broadcast)
     ws2 = ws_connect(f"ws://127.0.0.1:{port2}/wubi/06/ws")
-    committed2 = [{"char": "黄", "code": "amwu", "stem": "amwu"}]
-    ws2.send(f"commit:{json.dumps(committed2)}")
+    ws2.send("navigate:黄")
     json.loads(ws2.recv())
 
     # The viz broadcast should show narrowed radicals for key A
