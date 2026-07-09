@@ -8,17 +8,18 @@ from pathlib import Path
 
 import pytest
 
-VIZ_JS = Path(__file__).resolve().parent.parent / "triewubi" / "static" / "viz.js"
+STATIC = Path(__file__).resolve().parent.parent / "triewubi" / "static"
 
 
 @pytest.mark.skipif(
     shutil.which("node") is None,
     reason="node not on PATH — run via `nix develop --command pytest`",
 )
-def test_viz_js_syntax() -> None:
-    """node --check should pass on viz.js."""
+@pytest.mark.parametrize("name", ["viz.js", "local_transport.js"])
+def test_js_syntax(name: str) -> None:
+    """node --check should pass on the browser scripts."""
     result = subprocess.run(
-        ["node", "--check", str(VIZ_JS)],
+        ["node", "--check", str(STATIC / name)],
         capture_output=True,
         text=True,
     )

@@ -152,12 +152,17 @@ def describe_input_for_char(
     hanzi: dict | None = None,
     overrides: dict | None = None,
     keys: dict[str, KeyInfo] | None = None,
+    decompositions: dict[str, str] | None = None,
 ) -> dict:
     """Like describe_input, but narrows radicals to the matched ones.
 
     When hanzi data is available, uses identify_live_radicals to filter
     each key's radical list to only those actually used by the character.
     Also detects identification code positions (识别码).
+
+    *decompositions* is an optional precomputed {char: decomposition}
+    map; when omitted it is derived from *hanzi* (bulk callers like the
+    pages-build serializer pass it to avoid rebuilding it per call).
     """
     _keys = keys or KEYS
     result = describe_input(prefix, keys=_keys)
@@ -182,9 +187,11 @@ def describe_input_for_char(
         )
 
         components = _parse_top_components(he.decomposition)
-        decomps = {
-            ch: hanzi[ch].decomposition for ch in hanzi if hanzi[ch].decomposition
-        }
+        decomps = decompositions
+        if decomps is None:
+            decomps = {
+                ch: hanzi[ch].decomposition for ch in hanzi if hanzi[ch].decomposition
+            }
         n_effective = sum(_per_component_leaf_counts(components, decomps, len(prefix)))
         id_positions = _id_code_keys(prefix, n_effective)
         # Remove positions that have manual overrides (those are radicals, not id codes)

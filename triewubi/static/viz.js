@@ -246,14 +246,12 @@ function makeCharLink(char) {
     const a = document.createElement('a');
     a.className = 'char-info-char';
     a.textContent = char;
-    a.href = '/' + encodeURIComponent(char);
+    a.href = _vPrefix + '/' + encodeURIComponent(char);
     a.addEventListener('click', (e) => {
         e.preventDefault();
         // navigate: now broadcasts to all clients (TUI + browsers)
-        history.pushState(null, '', '/' + encodeURIComponent(char));
-        if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send('navigate:' + _lastEpoch + ':' + char);
-        }
+        history.pushState(null, '', _vPrefix + '/' + encodeURIComponent(char));
+        transport.navigate(char);
     });
     return a;
 }
@@ -532,9 +530,7 @@ function renderIntermediate(data) {
                         }
                     }
                     el.addEventListener('click', () => {
-                        if (ws && ws.readyState === WebSocket.OPEN) {
-                            ws.send('navigate:' + _lastEpoch + ':' + t.text);
-                        }
+                        transport.navigate(t.text);
                     });
                     ringEl.appendChild(el);
                 }
@@ -752,9 +748,7 @@ function renderCommitted(data) {
             if (!(isHighlighted && editMode)) {
                 row.classList.add('legend-clickable');
                 row.addEventListener('click', () => {
-                    if (ws && ws.readyState === WebSocket.OPEN) {
-                        ws.send('edit:' + (l.key || '').toLowerCase() + ':' + li);
-                    }
+                    transport.send('edit:' + (l.key || '').toLowerCase() + ':' + li);
                 });
             }
             if (hlIndex !== null) {
@@ -866,9 +860,7 @@ function renderCommitted(data) {
                             wrap.classList.add('pickable');
                             wrap.addEventListener('click', (ev) => {
                                 ev.stopPropagation();
-                                if (ws && ws.readyState === WebSocket.OPEN) {
-                                    ws.send('pick:' + badgeNum);
-                                }
+                                transport.send('pick:' + badgeNum);
                             });
                         }
                         rads.appendChild(wrap);
@@ -886,9 +878,7 @@ function renderCommitted(data) {
                         wrap.classList.add('pickable');
                         wrap.addEventListener('click', (ev) => {
                             ev.stopPropagation();
-                            if (ws && ws.readyState === WebSocket.OPEN) {
-                                ws.send('pick:' + badgeNum);
-                            }
+                            transport.send('pick:' + badgeNum);
                         });
                     }
                     rads.appendChild(wrap);
@@ -1264,15 +1254,17 @@ function addCharStrokeOverlays(data, detail) {
     }
 }
 
-let ws;
-let reconnectDelay = 500;
-const MAX_RECONNECT_DELAY = 5000;
-let _lastEpoch = 0;        // server epoch from most recent message
-let _isFirstConnect = true; // only navigate on initial page load, not reconnects
-let _pendingNavigate = null; // deferred navigate path (waits for epoch from replay)
+// ---------------------------------------------------------------------------
+// Transport seam. Server mode speaks WebSocket; the static (GitHub Pages)
+// build defines window.TW_STATIC + window.createLocalTransport
+// (local_transport.js), which drives the Haxe-compiled engine instead.
+// Both implement {start, isOpen, send(msg), navigate(path)} and deliver
+// payloads to handleEnvelope.
+// ---------------------------------------------------------------------------
 
-// Extract version prefix from URL: /wubi/06/foo → "/wubi/06"
-const _vpMatch = location.pathname.match(/^(\/wubi\/\d{2})\//);
+// Extract version prefix from URL: .../wubi/06/foo → ".../wubi/06"
+// (not anchored: on GitHub Pages the site lives under /<repo>/)
+const _vpMatch = location.pathname.match(/(.*\/wubi\/\d{2})\//);
 const _vPrefix = _vpMatch ? _vpMatch[1] : '';
 
 function _stripPrefix(pathname) {
@@ -1283,63 +1275,87 @@ function _stripPrefix(pathname) {
     return decoded.slice(1);
 }
 
-function connect() {
-    ws = new WebSocket('ws://' + location.host + _vPrefix + '/ws/viz');
-    ws.onopen = () => {
-        reconnectDelay = 500;
-        // On initial page load, defer navigate until we receive the replay
-        // (which carries the current epoch). Reconnects skip entirely —
-        // the replay already has the right state.
-        if (_isFirstConnect) {
-            _isFirstConnect = false;
-            const path = _stripPrefix(location.pathname);
-            if (path) {
-                _pendingNavigate = path;
+function handleEnvelope(data) {
+    if (data.type === 'intermediate') {
+        renderIntermediate(data);
+        updateUrl(data.input || '');
+    } else if (data.characters) {
+        renderCommitted(data);
+        const chars = data.characters.map(c => c.char || '').join('');
+        updateUrl(chars);
+    }
+    if ('commands' in data) renderHotkeyBar(data.commands);
+}
+
+function createWsTransport(onEnvelope) {
+    let ws = null;
+    let reconnectDelay = 500;
+    const MAX_RECONNECT_DELAY = 5000;
+    let _lastEpoch = 0;        // server epoch from most recent message
+    let _isFirstConnect = true; // only navigate on initial page load, not reconnects
+    let _pendingNavigate = null; // deferred navigate path (waits for epoch from replay)
+
+    function connect() {
+        ws = new WebSocket('ws://' + location.host + _vPrefix + '/ws/viz');
+        ws.onopen = () => {
+            reconnectDelay = 500;
+            // On initial page load, defer navigate until we receive the replay
+            // (which carries the current epoch). Reconnects skip entirely —
+            // the replay already has the right state.
+            if (_isFirstConnect) {
+                _isFirstConnect = false;
+                const path = _stripPrefix(location.pathname);
+                if (path) {
+                    _pendingNavigate = path;
+                }
             }
-        }
-    };
-    ws.onmessage = (e) => {
-        const data = JSON.parse(e.data);
-        if (data.epoch !== undefined) _lastEpoch = data.epoch;
-        // Send deferred navigate now that we have the epoch from the replay
-        if (_pendingNavigate !== null) {
-            const path = _pendingNavigate;
-            _pendingNavigate = null;
-            if (ws.readyState === WebSocket.OPEN) {
-                ws.send('navigate:' + _lastEpoch + ':' + path);
+        };
+        ws.onmessage = (e) => {
+            const data = JSON.parse(e.data);
+            if (data.epoch !== undefined) _lastEpoch = data.epoch;
+            // Send deferred navigate now that we have the epoch from the replay
+            if (_pendingNavigate !== null) {
+                const path = _pendingNavigate;
+                _pendingNavigate = null;
+                if (ws.readyState === WebSocket.OPEN) {
+                    ws.send('navigate:' + _lastEpoch + ':' + path);
+                }
+                return; // skip rendering the replay; navigate response will render
             }
-            return; // skip rendering the replay; navigate response will render
-        }
-        if (data.type === 'version_switch') {
-            // TUI switched version — follow it
-            _isFirstConnect = true; // next connect is a fresh page
-            window.location.href = '/wubi/' + data.version + '/';
-            return;
-        }
-        if (data.type === 'intermediate') {
-            renderIntermediate(data);
-            updateUrl(data.input || '');
-        } else if (data.characters) {
-            renderCommitted(data);
-            const chars = data.characters.map(c => c.char || '').join('');
-            updateUrl(chars);
-        }
-        if ('commands' in data) renderHotkeyBar(data.commands);
-    };
-    ws.onclose = () => {
-        hideAll();
-        const empty = document.getElementById('empty');
-        empty.textContent = 'Reconnecting...';
-        empty.style.display = 'block';
-        setTimeout(() => {
-            reconnectDelay = Math.min(reconnectDelay * 1.5, MAX_RECONNECT_DELAY);
-            connect();
-        }, reconnectDelay);
-    };
-    ws.onerror = () => {
-        ws.close();
+            if (data.type === 'version_switch') {
+                // TUI switched version — follow it
+                _isFirstConnect = true; // next connect is a fresh page
+                window.location.href = '/wubi/' + data.version + '/';
+                return;
+            }
+            onEnvelope(data);
+        };
+        ws.onclose = () => {
+            hideAll();
+            const empty = document.getElementById('empty');
+            empty.textContent = 'Reconnecting...';
+            empty.style.display = 'block';
+            setTimeout(() => {
+                reconnectDelay = Math.min(reconnectDelay * 1.5, MAX_RECONNECT_DELAY);
+                connect();
+            }, reconnectDelay);
+        };
+        ws.onerror = () => {
+            ws.close();
+        };
+    }
+
+    return {
+        start() { connect(); },
+        isOpen() { return !!(ws && ws.readyState === WebSocket.OPEN); },
+        send(msg) { if (this.isOpen()) ws.send(msg); },
+        navigate(path) { if (this.isOpen()) ws.send('navigate:' + _lastEpoch + ':' + path); },
     };
 }
+
+const transport = (window.TW_STATIC && window.createLocalTransport)
+    ? window.createLocalTransport(window.TW_STATIC, handleEnvelope)
+    : createWsTransport(handleEnvelope);
 
 function updateUrl(path) {
     const target = _vPrefix + '/' + path;
@@ -1349,21 +1365,18 @@ function updateUrl(path) {
 }
 
 window.addEventListener('popstate', () => {
-    const path = _stripPrefix(location.pathname);
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send('navigate:' + _lastEpoch + ':' + path);
-    }
+    transport.navigate(_stripPrefix(location.pathname));
 });
 
-// Forward keystrokes to the server Session — same keys as the TUI
+// Forward keystrokes to the engine Session — same keys as the TUI
 document.addEventListener('keydown', (e) => {
     // Don't capture when typing in an input/textarea
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!transport.isOpen()) return;
     // Ctrl+D (clear override) is the one allowed ctrl-combo — TUI parity.
     // preventDefault suppresses the browser bookmark dialog.
     if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'd' || e.key === 'D')) {
-        ws.send('ctrl_d');
+        transport.send('ctrl_d');
         e.preventDefault();
         return;
     }
@@ -1373,34 +1386,34 @@ document.addEventListener('keydown', (e) => {
     const key = e.key;
     const ARROWS = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'};
     if (key.length === 1 && key >= 'a' && key <= 'y') {
-        ws.send(key);
+        transport.send(key);
         e.preventDefault();
     } else if (key.length === 1 && key >= 'A' && key <= 'Y') {
         // Shift+letter → highlight, like the TUI
-        ws.send('highlight:' + key.toLowerCase());
+        transport.send('highlight:' + key.toLowerCase());
         e.preventDefault();
     } else if (key === 'Backspace') {
-        ws.send('backspace');
+        transport.send('backspace');
         e.preventDefault();
     } else if (key >= '0' && key <= '9') {
-        ws.send(key);
+        transport.send(key);
         e.preventDefault();
     } else if (key === ',') {
-        ws.send(',');
+        transport.send(',');
         e.preventDefault();
     } else if (key === ' ') {
-        ws.send('space');
+        transport.send('space');
         e.preventDefault();
     } else if (key === 'Enter') {
-        ws.send('enter');
+        transport.send('enter');
         e.preventDefault();
     } else if (key === 'Escape') {
-        ws.send('escape');
+        transport.send('escape');
         e.preventDefault();
     } else if (ARROWS[key]) {
-        ws.send(ARROWS[key]);
+        transport.send(ARROWS[key]);
         e.preventDefault();
     }
 });
 
-connect();
+transport.start();

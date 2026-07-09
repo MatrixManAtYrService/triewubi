@@ -1,0 +1,7 @@
+# Static-site engine bundle: Session + trie walk compiled to JS.
+# Build: haxe haxe/js.hxml   (from the repo root)
+-cp haxe/src
+twengine.Api
+-js haxe/output/engine.js
+-D js-es=6
+-dce full

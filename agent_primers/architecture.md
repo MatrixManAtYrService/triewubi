@@ -7,8 +7,10 @@ and 06 (default). Two processes plus an optional browser companion:
 
 - **`triewubi`** — Primary entry point. Starts the server in the background,
   then connects the TUI client. Accepts positional init arg and client flags
-  directly (e.g. `triewubi 一无是处 -j`). Use `-b`/`--browser` to also open
-  the browser stroke visualizer. Default port: 8686.
+  directly (e.g. `triewubi 一无是处 -j`). Default port: 8686.
+  `-b`/`--browser` switches to the STATIC browser-only mode instead
+  (no server, no TUI — the engine runs as Haxe-compiled JS in the page;
+  see `agent_primers/publishing_modes.md`).
 - **`triewubi-ctl serve`** — FastAPI/uvicorn server that loads source files
   at startup, builds an in-memory prefix trie, and exposes it over WebSocket.
   Also serves a browser-based stroke visualizer at `GET /`.

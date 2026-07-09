@@ -886,6 +886,7 @@ def _collect_item_matches(
     char_stems: dict[str, str] | None,
     overrides: dict | None = None,
     keys: dict[str, KeyInfo] | None = None,
+    decompositions: dict[str, str] | None = None,
 ) -> tuple[
     list[list[int]],
     list[set[int]],
@@ -974,6 +975,7 @@ def _collect_item_matches(
             stroke_overrides=so or None,
             zone_grey_strokes=zg or None,
             keys=keys,
+            decompositions=decompositions,
         )
         if viz:
             char_matched.append(viz.pop("_matched", set()))
@@ -1131,8 +1133,14 @@ def build_char_viz(
     stroke_overrides: dict[int, list[int]] | None = None,
     zone_grey_strokes: set[int] | None = None,
     keys: dict[str, KeyInfo] | None = None,
+    decompositions: dict[str, str] | None = None,
 ) -> dict | None:
-    """Build visualization data for a single character."""
+    """Build visualization data for a single character.
+
+    *decompositions* is an optional precomputed {char: decomposition}
+    map; when omitted it is derived from *hanzi* (bulk callers like the
+    pages-build card precompute pass it to avoid rebuilding it per call).
+    """
     ge = graphics.get(char)
     if ge is None:
         import structlog
@@ -1152,7 +1160,11 @@ def build_char_viz(
         stem_key_count = len(stem)
         full_keys = list(range(stem_key_count))
         decomp = he.decomposition if he else ""
-        decomps = {ch: he_.decomposition for ch, he_ in hanzi.items() if he_.decomposition}
+        decomps = decompositions
+        if decomps is None:
+            decomps = {
+                ch: he_.decomposition for ch, he_ in hanzi.items() if he_.decomposition
+            }
         assignments = _assign_strokes_to_keys(
             matches,
             full_keys,
@@ -1309,6 +1321,7 @@ def build_viz_payload(
     overrides: dict | None = None,
     keys: dict[str, KeyInfo] | None = None,
     mnemonic_items: dict[str, list[MnemonicItem]] | None = None,
+    decompositions: dict[str, str] | None = None,
 ) -> dict:
     """Build the full visualization payload for all committed characters."""
     if not committed:
@@ -1322,7 +1335,8 @@ def build_viz_payload(
         stem = item.get("stem", "") or item.get("code", "")
         _keys = keys or KEYS
         _, char_matched, char_vizs, global_to_char, legend_code = _collect_item_matches(
-            item, graphics, hanzi, char_stems, overrides, keys=_keys
+            item, graphics, hanzi, char_stems, overrides, keys=_keys,
+            decompositions=decompositions,
         )
 
         for ci, viz in enumerate(char_vizs):

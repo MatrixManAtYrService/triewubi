@@ -101,12 +101,16 @@ module import tracking, and anonymous struct → tuple conversion.
 `.cca()` method in the typed AST. The compiler handles this explicitly,
 translating it to `ord(s[i])`.
 
-### Haxe → JS (planned)
+### Haxe → JS (done — stock target, no genes)
 
-The JS target is Tier 1 and produces clean output. The `genes` library
-(v0.4.14) generates split ES6 modules with TypeScript declarations.
-This is the path for the planned GitHub Pages viewer. Both targets
-will share the Reflaxe framework plumbing.
+The GitHub Pages viewer ended up NOT using genes: the stock Tier-1
+`-js` target produces a single self-contained bundle, which is exactly
+right for a static page (it is a build artifact, never hand-read), and
+avoids adding a haxelib dependency. `haxe haxe/js.hxml` compiles the
+`twengine` package (Session + trie-walk port, a separate top-level
+package so the `include("triewubi")` macro below doesn't sweep it into
+the Python compile) to `haxe/output/engine.js`. See
+`agent_primers/publishing_modes.md` for the full static-mode picture.
 
 ### Build setup
 
@@ -157,9 +161,18 @@ Not needed now, but a viable pipeline for the data layer.
 Haxe → Python compilation is working end-to-end:
 - Five algorithm modules implemented in Haxe
 - Reflaxe-based `PythonCompiler` generates typed Python output
-- All 69 non-skipped tests pass against the generated code
 - Generated files committed at `triewubi/generated/`
+- CAVEAT: nothing imports `triewubi.generated` yet — `stroke_viz.py`
+  and `radical_matching.py` still carry hand-maintained copies of the
+  same algorithms (verified behaviorally identical as of 2026-07;
+  differences are representational only: set vs dict-as-set, tuple
+  keys vs comma-strings). Wiring the generated code in and deleting
+  the hand copies is the remaining single-source step on the Python
+  side.
 
-Next steps:
-1. Build JS target using genes for the GitHub Pages viewer
-2. Set up dual-target build (Python + JS from single Haxe source)
+Haxe → JS is working and shipped (see above and
+`publishing_modes.md`): `haxe/src/twengine/` (Session + trie walk) is
+JS-only for now, pinned to `engine.py` by
+`tests/test_engine_parity.py`. Compiling `twengine` to Python too
+(deleting hand-written `engine.py`) would need `PythonCompiler` to
+support stateful classes (constructors, instance fields) — not done.

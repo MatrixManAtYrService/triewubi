@@ -127,6 +127,24 @@ def serve(
 
     import uvicorn
 
+    from triewubi.server import create_app
+
+    versions = _load_versions(hanzi_dict, graphics_dict, definitions_path)
+
+    typer.echo(f"\nServing {len(versions)} version(s): {', '.join(sorted(versions))}")
+    typer.echo(f"Serving on {host}:{port}")
+    typer.echo(f"  Stroke visualizer: http://{host}:{port}/wubi/06/")
+    server_app = create_app(versions)
+    uvicorn.run(server_app, host=host, port=port)
+
+
+def _load_versions(
+    hanzi_dict: Path | None = None,
+    graphics_dict: Path | None = None,
+    definitions_path: Path | None = None,
+) -> dict:
+    """Load shared + per-version resources (extracted from serve so the
+    pages build shares the exact same loading path)."""
     from triewubi.keys import VERSIONS
     from triewubi.parsers import (
         definition_overrides as defov,
@@ -137,8 +155,12 @@ def serve(
         wb_spelling,
         wubi_dict as wd,
     )
-    from triewubi.server import VersionResources, create_app
+    from triewubi.server import VersionResources
     from triewubi.trie import build
+
+    hanzi_dict = hanzi_dict or DATA / "dictionary.jsonl"
+    graphics_dict = graphics_dict or DATA / "graphics.jsonl.gz"
+    definitions_path = definitions_path or DATA / "source_selection.json"
 
     # Shared data (version-independent)
     typer.echo(f"Loading hanzi dict from {hanzi_dict} ...")
@@ -234,11 +256,103 @@ def serve(
         typer.echo("No Wubi versions could be loaded!", err=True)
         raise typer.Exit(1)
 
-    typer.echo(f"\nServing {len(versions)} version(s): {', '.join(sorted(versions))}")
-    typer.echo(f"Serving on {host}:{port}")
-    typer.echo(f"  Stroke visualizer: http://{host}:{port}/wubi/06/")
-    server_app = create_app(versions)
-    uvicorn.run(server_app, host=host, port=port)
+    return versions
+
+
+# ---------------------------------------------------------------------------
+# Static site (GitHub Pages) commands
+# ---------------------------------------------------------------------------
+
+pages_app = typer.Typer(no_args_is_help=True, help="Static browser-only site")
+app.add_typer(pages_app, name="pages")
+
+
+@pages_app.command("build")
+def pages_build_cmd(
+    out: Path = typer.Option(Path("site"), help="Output directory"),
+    versions: list[str] = typer.Option(
+        None, "--version", help="Limit to specific versions (default: all)"
+    ),
+    skip_haxe: bool = typer.Option(
+        False, "--skip-haxe", help="Reuse existing haxe/output/engine.js"
+    ),
+) -> None:
+    """Build the static site: engine.js + trie/keys/cards/graphics artifacts."""
+    from triewubi.logging import setup_stderr_logging
+    from triewubi.pages_build import build_site
+
+    setup_stderr_logging()
+    resources = _load_versions()
+    if versions:
+        unknown = set(versions) - set(resources)
+        if unknown:
+            typer.echo(f"Unknown versions: {', '.join(sorted(unknown))}", err=True)
+            raise typer.Exit(1)
+        resources = {v: resources[v] for v in versions}
+    build_site(resources, out, skip_haxe=skip_haxe, echo=typer.echo)
+
+
+@pages_app.command("serve")
+def pages_serve_cmd(
+    port: int = typer.Option(DEFAULT_PORT, "-p", "--port"),
+    dir: Path = typer.Option(Path("site"), help="Site directory to serve"),
+) -> None:
+    """Serve the built static site locally (plain file server, SPA fallback)."""
+    if not (dir / "manifest.json").exists():
+        typer.echo(
+            f"No site found at {dir} — run 'twctl pages build' first.", err=True
+        )
+        raise typer.Exit(1)
+    _serve_static_site(dir, port)
+
+
+def _serve_static_site(site_dir: Path, port: int) -> None:
+    """Stdlib static file server with the GitHub Pages SPA fallback:
+    unresolved paths under /wubi/{ver}/ serve that version's index.html
+    (mirrors the FastAPI catch-all route and the 404.html trick)."""
+    import http.server
+    import re as _re
+
+    site_dir = site_dir.resolve()
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(site_dir), **kwargs)
+
+        def send_response_only(self, code, message=None):
+            super().send_response_only(code, message)
+            self.send_header("Cache-Control", "no-cache")
+
+        def translate_path(self, path):
+            resolved = super().translate_path(path)
+            if not Path(resolved).exists():
+                m = _re.match(r"^/(wubi/\d{2})/", path)
+                if m:
+                    fallback = site_dir / m.group(1) / "index.html"
+                    if fallback.exists():
+                        return str(fallback)
+            return resolved
+
+        def log_message(self, format, *args):
+            pass
+
+    class QuietServer(http.server.ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            # Browsers abort in-flight requests routinely (canceled
+            # fetch, reload, tab close) — not worth a traceback.
+            import sys
+
+            exc = sys.exc_info()[1]
+            if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+                return
+            super().handle_error(request, client_address)
+
+    server = QuietServer(("127.0.0.1", port), Handler)
+    typer.echo(f"Serving static site from {site_dir} on http://127.0.0.1:{port}/")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
 
 
 @app.command()
@@ -2039,7 +2153,13 @@ def _main(
         "", help="Hanzi to pre-populate (restore previous session)"
     ),
     browser: bool = typer.Option(
-        False, "-b", "--browser", help="Open browser stroke visualizer"
+        False,
+        "-b",
+        "--browser",
+        help="Static browser-only mode: serve the built site, no server/TUI",
+    ),
+    rebuild: bool = typer.Option(
+        False, "--rebuild", help="With --browser: rebuild the static site first"
     ),
     port: int = typer.Option(DEFAULT_PORT, "-p", "--port", help="Server port"),
     c: bool = typer.Option(
@@ -2058,7 +2178,14 @@ def _main(
         False, "--next", help="Jump to the most frequent unmapped character"
     ),
 ) -> None:
-    """Wubi 06 trie browser. Starts server and connects client."""
+    """Wubi 06 trie browser.
+
+    Default: starts the server and connects the TUI client (browsers can
+    attach at the printed URL; --next also opens one for the edit flow).
+    --browser: serves the prebuilt static site instead — the engine runs
+    as compiled JS in the page, read-only, no server, no TUI. This is
+    the same artifact that deploys to GitHub Pages.
+    """
     import subprocess
     import time
     import webbrowser
@@ -2066,8 +2193,47 @@ def _main(
     import httpx
 
     if next_unmapped:
+        # Edit workflow: needs the real server (persistence), keeps the
+        # TUI, and opens a browser tab attached to the same session.
         init = _find_next_unmapped()
-        browser = True
+        browser = False
+        attach_browser = True
+    else:
+        attach_browser = False
+
+    if browser:
+        if c or q or j:
+            typer.echo(
+                "Error: headless modes (-c/-q/-j) need the server — "
+                "drop --browser",
+                err=True,
+            )
+            raise typer.Exit(1)
+        site = Path("site")
+        if rebuild or not (site / "manifest.json").exists():
+            typer.echo("Building static site (twctl pages build) ...")
+            from triewubi.pages_build import build_site
+
+            resources = _load_versions()
+            build_site(resources, site, echo=typer.echo)
+        else:
+            typer.echo(
+                f"Serving existing {site}/ — run 'twctl pages build' "
+                "(or tw --browser --rebuild) to refresh."
+            )
+        serve_proc = subprocess.Popen(
+            ["twctl", "pages", "serve", "--port", str(port), "--dir", str(site)],
+        )
+        time.sleep(0.5)
+        webbrowser.open(f"http://127.0.0.1:{port}/wubi/06/{init}")
+        typer.echo("Static site running — Ctrl-C to stop.")
+        try:
+            serve_proc.wait()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            serve_proc.terminate()
+        return
 
     server_cmd = ["twctl", "serve", "--port", str(port)]
     if log:
@@ -2092,7 +2258,7 @@ def _main(
         server_proc.kill()
         raise typer.Exit(1)
 
-    if browser:
+    if attach_browser:
         webbrowser.open(f"http://127.0.0.1:{port}/wubi/06/")
 
     ws_url = f"ws://127.0.0.1:{port}/wubi/06/ws"

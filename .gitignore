@@ -10,3 +10,7 @@ triewubi/data/kaikki.jsonl
 
 # Uncompressed graphics (we commit the .gz version)
 triewubi/data/graphics.jsonl
+
+# Static-site build outputs (twctl pages build / haxe haxe/js.hxml)
+site/
+haxe/output/engine.js
